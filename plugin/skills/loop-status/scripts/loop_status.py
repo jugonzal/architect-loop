@@ -37,7 +37,7 @@ The facts document (facts_version 1) is a JSON object:
     pull_requests                 [{repository, items, error}]; items as normalize_pr returns them
     branches                      {heads: {name: sha}, error}: origin's branches
     trailers, merges              {commits: [...], error}: commits on main with a Concern trailer ({sha,
-                                  concerns}), and the merge commits on main's first-parent line ({sha, subject})
+                                  concerns, files}), and the merge commits on main's first-parent line ({sha, subject})
     repositories                  [{repository, default_branch, error}] for every other repository named
     loop_document_checks          [{repository, number, head, ok, failures, error}]: check_loop_pr.sh on each open
                                   loop-document pull request
@@ -672,9 +672,10 @@ class Project:
         for repo, entry in sorted(self.pr_facts.items()):
             for pr in entry.get("items") or []:
                 refs = set()
-                if pr["head"] in self.by_ref:
-                    refs.add(pr["head"])
-                refs.update(r for r in CONCERN_LINE_RE.findall(pr.get("body") or "") if r in self.by_ref)
+                if not loop_documents_only(pr.get("files")):
+                    if pr["head"] in self.by_ref:
+                        refs.add(pr["head"])
+                    refs.update(r for r in CONCERN_LINE_RE.findall(pr.get("body") or "") if r in self.by_ref)
                 for c in self.concerns():
                     if (repo, pr["number"]) in c.pr_refs:
                         refs.add(c.ref)
@@ -689,6 +690,8 @@ class Project:
                     c.unread_prs.append("%s#%d" % (repo, number))
         trailers = self.facts.get("trailers") or {}
         for commit in trailers.get("commits") or []:
+            if loop_documents_only(commit.get("files")):
+                continue
             for ref in commit.get("concerns") or []:
                 if ref in self.by_ref and commit["sha"] not in self.by_ref[ref].commits:
                     self.by_ref[ref].commits.append(commit["sha"])
@@ -731,6 +734,13 @@ class Project:
                     self.on_main[key] = self.oracle.ask({"kind": "ancestor", "repository": pr["repository"],
                                                          "commit": pr["merge_commit"], "of": repo["default_branch"]})
         return self.on_main[key]
+
+
+def loop_documents_only(files):
+    """True when every one of these paths is under docs/loops/. A change to loop documents alone (evidence lines,
+    a Shipped note, a design) is never a concern's work, even when it names the concern (step 3). An unknown list
+    (None, or empty) is not such a change."""
+    return bool(files) and all(f.startswith("docs/loops/") for f in files)
 
 
 # --- Three-valued facts about a concern's work ---------------------------------------------------------------------
@@ -2097,13 +2107,16 @@ def gather(root=".", project=None, as_of=None, fetch=True, env=None, main=None):
     heads = dict(line.split("\t", 1) for line in out.splitlines() if "\t" in line)
     heads.pop("HEAD", None)
     facts["branches"] = {"heads": heads if code == 0 else None, "error": None if code == 0 else last_line(err, code)}
-    code, out, err = run.run(["git", "log", sha, "--format=%H%x09%(trailers:key=Concern,valueonly,separator=%x2C)"])
+    code, out, err = run.run(["git", "log", sha, "--name-only",
+                              "--format=%x00%H%x09%(trailers:key=Concern,valueonly,separator=%x2C)"])
     commits = []
-    for line in out.splitlines():
-        commit, _, refs = line.partition("\t")
+    for record in out.split("\0"):
+        head, _, paths = record.partition("\n")
+        commit, _, refs = head.partition("\t")
         refs = [r.strip() for r in refs.split(",") if r.strip()]
         if refs:
-            commits.append({"sha": commit, "concerns": refs})
+            commits.append({"sha": commit, "concerns": refs,
+                            "files": [p for p in paths.splitlines() if p.strip()]})
     facts["trailers"] = {"commits": commits, "error": None if code == 0 else last_line(err, code)}
     code, out, err = run.run(["git", "log", "--first-parent", sha, "--format=%H%x09%s"])
     merges = []

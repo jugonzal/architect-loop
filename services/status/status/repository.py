@@ -124,13 +124,18 @@ class Clone:
         return {"heads": heads, "error": None}
 
     def trailers(self, sha):
-        code, out, err = self.git(["log", sha, "--format=%H%x09%(trailers:key=Concern,valueonly,separator=%x2C)"])
+        # As loop_status.gather reads them: each commit's files, so a commit that changes only docs/loops/ is
+        # never linked as a concern's work.
+        code, out, err = self.git(["log", sha, "--name-only",
+                                   "--format=%x00%H%x09%(trailers:key=Concern,valueonly,separator=%x2C)"])
         commits = []
-        for line in out.splitlines():
-            commit, _, refs = line.partition("\t")
+        for record in out.split("\0"):
+            head, _, paths = record.partition("\n")
+            commit, _, refs = head.partition("\t")
             refs = [r.strip() for r in refs.split(",") if r.strip()]
             if refs:
-                commits.append({"sha": commit, "concerns": refs})
+                commits.append({"sha": commit, "concerns": refs,
+                                "files": [p for p in paths.splitlines() if p.strip()]})
         return {"commits": commits, "error": None if code == 0 else _last_line(err, code)}
 
     def merges(self, sha, ls):
