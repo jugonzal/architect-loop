@@ -1016,6 +1016,24 @@ class TableTest(unittest.TestCase):
         m.concern("loop/thing", concern_md(evidence=[line], shipped="2026-10-11, to staging."))
         self.assertIsNone(self.state(m)[1]["next"], "a Shipped note is offered only once")
 
+    def test_a_loop_document_pr_is_not_the_concerns_work(self):
+        # Evidence lines merged in a PR that names the concern, by a commit that carries its trailer, are not
+        # work: staging still serves everything the concern built, so it is done, and the PR is not drift.
+        m = Mini()
+        m.land("loop/thing", 1)
+        m.serve("staging")
+        line = "- 2026-10-10 · C1 · HOLDS · rung 1 · staging @%s · ok" % m.main[:7]
+        m.concern("loop/thing", concern_md(evidence=[line]))
+        m.land("docs/loop-proof-2026-10-10", 2, files=("docs/loops/loop/thing.md",), trailer=True)
+        m.trailers[0].update(concerns=["loop/thing"], files=["docs/loops/loop/thing.md"])
+        m.prs[PROJECT][-1]["body"] = "Evidence lines.\n\nConcern: loop/thing\n"
+        doc = self.derive(m)
+        self.assertEqual(concern(doc, "loop/thing")["state"], "done")
+        self.assertFalse([d for d in doc["drift"] if "#2" in d["where"]], doc["drift"])
+        # A commit with the trailer that also changes code is still work.
+        m.trailers[0]["files"] = ["docs/loops/loop/thing.md", "src/x/b.py"]
+        self.assertEqual(self.state(m)[0], "merged")
+
     def test_no_row_matches_a_pr_merged_outside_main_without_a_branch(self):
         m = Mini()
         side = m.detached("side", m.root)

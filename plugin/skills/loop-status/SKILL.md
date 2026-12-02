@@ -75,9 +75,10 @@ If the script cannot run, gather the same facts with the commands below and appl
 
 3. **Link work to each concern.** Its work is the union of: pull requests whose head branch is
    `<loop>/<concern>`, or whose body carries `Concern: <loop>/<concern>`; commits on main with that trailer; and
-   anything listed in `prs`. For a merged PR, the commit that counts is its merge commit (`mergeCommit`), and a PR
-   counts as merged only if that commit is on main (`git merge-base --is-ancestor <sha> origin/<main>`). GitHub's
-   "merged" is not enough: a stacked PR can merge into another branch, where nothing deploys. A PR merged in
+   anything listed in `prs`. A PR or commit that changes only files under `docs/loops/` is never work, even when it
+   names the concern: evidence lines, a Shipped note or a design describe the work, and are not part of it. For a
+   merged PR, the commit that counts is its merge commit (`mergeCommit`), and a PR counts as merged only if that
+   commit is on main (`git merge-base --is-ancestor <sha> origin/<main>`). GitHub's "merged" is not enough: a stacked PR can merge into another branch, where nothing deploys. A PR merged in
    another repository counts as merged when its merge commit is on that repository's main (the compare API says
    `ahead` or `identical`), and for `ships-to: main`, that main serves it.
 
