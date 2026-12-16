@@ -27,8 +27,8 @@ time waiting, and none of the three is what the owner most wants to spend attent
 
 - **G1** In a loop in long-session mode, a session builds every concern that is ready, merges each into the loop
   branch after an independent local proof and review, and starts the concerns that merge made ready, with no
-  action by the owner between them. It stops only for the conditions in D5. Prove: a local run on a fixture loop
-  of at least three concerns, one of which needs another, that ends with all three on `loop/<loop>`, the
+  action by the owner between them. It stops only for the conditions in D5. Prove: the first real loop that opts
+  in (per D14), with at least one concern that needs another, ending with its concerns on `loop/<loop>`, the
   dependent one started after its need merged, and no owner message in the transcript between the first build
   and the last merge, on local.
 - **G2** A loop branch reaches `main` only through the owner's merge commit, after its integration suite passes
@@ -48,8 +48,9 @@ time waiting, and none of the three is what the owner most wants to spend attent
   again before it starts, and this loop edits none of that loop's files.
 - **command-center/D50**: needs a decision. D4 extends its rule for a `needs` inside a long-session loop and keeps
   it as written everywhere else, so `integrated-state` and `status-reads-loop-branch` rely on it.
-- **command-center/D32**: contradicted by D9, which lets the owner deploy a loop branch's head to staging. See Q1.
-  Nothing here edits command-center; the supersession is that loop's call.
+- **command-center/D32**: contradicted by D9, which lets the owner deploy a loop branch's head to staging. Per D13
+  the owner supersedes it in command-center, through `/loop-design command-center`; nothing here edits that loop.
+  `deploy-loop-branch` is built only once that decision is recorded there.
 - **command-center/D17**: needs a decision. Every skill change here is an ordinary concern, released by the owner,
   and the loop is driven with an installed release, never these working-tree skills.
 - **sandbox**: relates. Its concerns are where a staging proof can dispatch safely. G1 is proven on a fixture loop
@@ -69,6 +70,15 @@ time waiting, and none of the three is what the owner most wants to spend attent
 - Verified (command-center/D50): a need is met only when its work is on `main` with a HOLDS on some environment.
 - Assumed: staging is paused on 2026-12-15 (the owner paused it on 2026-11-29), so G2's first run needs it
   resumed. Check with `gcloud sql instances list --project=loops-512401` before the first integration run.
+- Verified (`.github/workflows/*.yml`, main @4d18e94): every workflow runs on `pull_request` with no base filter, so a
+  concern PR into `loop/<loop>` gets the same checks as one into `main`.
+- Verified (`services/status/status/facts.py` line 103, main @4d18e94): the status service already reads each pull
+  request's base, so a PR merged into `loop/<loop>` is a fact it has (per D18).
+- Verified (`gh api repos/jugonzal/architect-loop`, 2026-12-15): merge commits, squash and rebase are all allowed,
+  and `main` has no branch protection, so nothing in the repository enforces D12 (per D16).
+- Verified (`loop_status.py` line 107, main @4d18e94): a first-parent merge whose subject is `Merge pull request #n
+  from <owner>/<branch>` links work by its head branch, so a graduation merge from `loop/<loop>` must not be read as
+  concern `<loop>` of a loop named `loop`.
 - Missing: any record of how long concerns wait at each step. The bottleneck is the owner's report from
   2026-12-15, not a measurement.
 
@@ -88,12 +98,18 @@ time waiting, and none of the three is what the owner most wants to spend attent
 | D10 | When an integration check passes on staging, each claim it covers gets a staging HOLDS. A claim no check covers keeps its local rung and shows as a named gap, which the owner may accept or close. | Juan, 2026-12-15 | |
 | D11 | All or nothing: `loop/<loop>` goes to `main` only when every check of the suite passes on the same served commit. A failing concern is fixed on the branch, not reverted out of it. | Juan, 2026-12-15 | |
 | D12 | `loop/<loop>` reaches `main` only through the owner's merge with a merge commit, never a squash or rebase, so the branch commits staging proved, and their `Concern:` trailers, become ancestors of `main`. Evidence lines for the suite are written after that merge and cite those commits, which keeps the rule that every evidence line cites a commit on `main`. | Juan, 2026-12-15 | |
+| D13 | The owner supersedes command-center/D32 in command-center: a staging deploy may also take the head of a `loop/*` branch, and production still takes only a commit on `main`. D9 stands. | Juan, 2026-12-15 | Closes Q1. Recorded in command-center by `/loop-design command-center` |
+| D14 | G1, and `build-long-session` C1, are proven on the first real loop that opts in, at rung 1. The session's stop and park verdicts (D5) are computed by `loop_status.py`, and the merge of `main` into the loop branch (D6) by a script, so both are proven by fixture tests rather than live runs. | Juan, 2026-12-15 | No fixture loop: `sandbox` G1 keeps its PRs closed unmerged |
+| D15 | `integrated-state` fixes every format other concerns share: the `integrated` state, the session verdict, the `mode:` front matter, the Integration section, and the independent verdict line in a concern PR's body. Every concern that writes or reads one of them needs `integrated-state`. | Juan, 2026-12-15 | |
+| D16 | D12 is guarded by the ship brief, which asks for a merge commit, and by `loop-status`, which reports as drift a loop whose branch is on `main` by content but whose head is not an ancestor of `main`. No repository setting changes. | Juan, 2026-12-15 | |
+| D17 | One `LOOP.md` §2.1 row covers both agent writes to a loop branch: merging an independently proven concern PR (D3), and merging `origin/main` into it with conflicts resolved only inside the loop's `touches` (D6). It never covers anything into `main`. | Juan, 2026-12-15 | |
+| D18 | The status service gets no new facts: it already reads each PR's base and derives with the terminal's `loop_status.py`. `status-service-loop-branches` adds a parity test and the staging read; if the test shows a gap, design widens it. | Juan, 2026-12-15 | |
 
 ## Questions
 
 | # | Question | Blocks | Default if unanswered |
 | --- | --- | --- | --- |
-| Q1 | D9 contradicts command-center/D32, which deploys a service only from a commit on `main`: supersede D32 in command-center, or narrow D9? | `deploy-loop-branch`, G2 | `deploy-loop-branch` stays open and nothing deploys a loop branch |
+| ~~Q1~~ | ~~D9 contradicts command-center/D32, which deploys a service only from a commit on `main`: supersede D32 in command-center, or narrow D9?~~ → D13 | | |
 
 **Q1 options**
 - **Supersede D32 in command-center**: `/loop-design command-center` records a decision that a staging deploy may also take the head of a `loop/*` branch, and production still takes only `main`. D9 stands as written. (recommended)

@@ -9,20 +9,23 @@ ships-to: main
 ## Done when
 
 - **C1** `/loop-ship staging <loop>` writes a brief for the head of `loop/<loop>`: its concerns, their independent
-  proofs, the approved suite, the declared effects, and the one deploy command, and stops for the owner (per D9).
-  It refuses while staging serves another loop branch. Prove: a brief for a fixture loop branch, and a refusal
-  while a second one is served, on local.
-- **C2** After the deploy, when every check passes on the same served commit, the brief recommends the merge to
-  `main` as a merge commit and nothing else; when any check fails it recommends no merge (per D11, D12). Prove:
-  two local runs of the after-deploy step on fixture verdicts, one passing and one with a failed check, on local.
+  verdicts, the approved suite, the declared effects, the one deploy command per service, and stops for the owner
+  (per D9). Prove: the first real loop that opts in (per D14), on local.
+- **C2** After the deploy and the suite's run, when every check passes on the same served commit, the brief
+  recommends the merge to `main` as a merge commit, never a squash or rebase; when any check fails it recommends
+  no merge (per D11, D12, D16). Prove: G2's run, on staging.
 
 ## Design
 
 ### Where we are
 
-### Options
+- Verified (`plugin/skills/loop-ship/SKILL.md` step 1, main @4d18e94): the brief lists work in `<served>..<candidate>`
+  with the candidate usually `origin/main`, so a loop branch is a different candidate, not a new mechanism.
 
 ### Approach
+
+Per D9, D11, D12 and D16. The candidate becomes the head of `loop/<loop>`, and the brief adds the suite, the
+merge-commit instruction and the uncovered claims of D10.
 
 ## Decisions
 

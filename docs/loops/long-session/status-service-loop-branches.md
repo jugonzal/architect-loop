@@ -1,6 +1,6 @@
 ---
 needs: [status-reads-loop-branch]
-touches: [services/status/status/facts.py, services/status/status/repository.py, services/status/tests/test_loop_branches.py]
+touches: [services/status/tests/test_loop_branches.py]
 effects: [staging/status redeployed so that it serves this concern (the owner deploys it; gates: deploy)]
 ships-to: staging
 ---
@@ -8,19 +8,23 @@ ships-to: staging
 
 ## Done when
 
-- **C1** The status service gathers the facts of each `loop/<loop>` branch (its commits and trailers, and the PRs
-  based on it) and derives the same states as the terminal for the same facts, `integrated` included. Prove: the
-  parity test plus a new test with a long-session fixture loop, in CI on main.
+- **C1** For a long-session fixture loop, the status service derives the same states as the terminal,
+  `integrated` included, from the facts it already gathers (per D18). Prove: a parity test with that fixture, in
+  CI on main.
 - **C2** On staging, the status service shows a concern of a real long-session loop as `integrated` while its work
-  is on the loop branch only. Prove: read `/loops/<loop>` from staging/status during G2's run, on staging.
+  is on the loop branch only. Prove: read the loop from staging/status during G2's run, on staging.
 
 ## Design
 
 ### Where we are
 
-### Options
+- Verified (`services/status/status/facts.py` line 103, `services/status/tests/test_parity.py`, main @4d18e94): the
+  service reads each PR's base and derives with the terminal's `loop_status.py`.
 
 ### Approach
+
+Per D18. A test only. If it shows a fact the service does not gather, `/loop-design` widens `touches` to
+`facts.py` or `repository.py`.
 
 ## Decisions
 
