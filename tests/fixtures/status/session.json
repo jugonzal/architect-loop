@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "project": "example/long-sessions",
+  "as_of": "2026-12-16T10:00:00Z",
+  "main": {"branch": "main", "sha": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b", "ci": "success"},
+  "environments": [
+    {"name": "main", "served": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b", "error": null}
+  ],
+  "loops": [
+    {
+      "id": "imports",
+      "title": "Customers import their data from a spreadsheet",
+      "path": "docs/loops/imports/README.md",
+      "state": "active",
+      "reason": "Its concerns have linked work, and not every one is done",
+      "next": null,
+      "owner": "ana",
+      "members": [],
+      "goals": [],
+      "concerns": [
+        {
+          "id": "parser",
+          "title": "A spreadsheet's rows are read into records",
+          "path": "docs/loops/imports/parser.md",
+          "contract": {"needs": [], "touches": ["src/parser.py"], "effects": [], "ships_to": "main", "prs": [], "parked": null},
+          "claims": [
+            {"id": "C1", "text": "Every row of the sample sheet becomes one record. Prove: the parser's tests, in CI on main.", "struck": false, "evidence": [], "current_holds": false}
+          ],
+          "state": "building",
+          "reason": "#21 is open, and none of its work is on main",
+          "next": "An independent agent reruns its proof and reviews its diff",
+          "inputs": {
+            "main": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b",
+            "served": {"environment": "main", "commit": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b", "error": null, "serves": false},
+            "prs": [],
+            "commits": []
+          }
+        },
+        {
+          "id": "storage",
+          "title": "Imported records are kept in their own table",
+          "path": "docs/loops/imports/storage.md",
+          "contract": {"needs": [], "touches": ["migrations/"], "effects": ["a migration of the records table (the owner runs it; gates: migration)"], "ships_to": "main", "prs": [], "parked": null},
+          "claims": [
+            {"id": "C1", "text": "The migration adds the imports table and drops nothing. Prove: the migration's test, in CI on main.", "struck": false, "evidence": [], "current_holds": false}
+          ],
+          "state": "building",
+          "reason": "#22 is open, and none of its work is on main",
+          "next": "ana runs its migration (gates: migration)",
+          "inputs": {
+            "main": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b",
+            "served": {"environment": "main", "commit": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b", "error": null, "serves": false},
+            "prs": [],
+            "commits": []
+          }
+        }
+      ],
+      "session": {
+        "verdict": "continue",
+        "reasons": [],
+        "parked": [
+          {"concern": "imports/storage", "gate": "migration", "holder": "ana"}
+        ]
+      }
+    },
+    {
+      "id": "exports",
+      "title": "Customers export their data as a spreadsheet",
+      "path": "docs/loops/exports/README.md",
+      "state": "active",
+      "reason": "Its concerns have linked work, and not every one is done",
+      "next": null,
+      "owner": "ana",
+      "members": [],
+      "goals": [],
+      "concerns": [
+        {
+          "id": "writer",
+          "title": "Records are written as a spreadsheet",
+          "path": "docs/loops/exports/writer.md",
+          "contract": {"needs": [], "touches": ["src/writer.py"], "effects": [], "ships_to": "main", "prs": [], "parked": null},
+          "claims": [
+            {"id": "C1", "text": "The sample records round-trip through a sheet. Prove: the writer's tests, in CI on main.", "struck": false, "evidence": [], "current_holds": false}
+          ],
+          "state": "open",
+          "reason": "exports/Q2 is unanswered and blocks it",
+          "next": "/loop-design exports",
+          "inputs": {
+            "main": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b",
+            "served": {"environment": "main", "commit": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b", "error": null, "serves": false},
+            "prs": [],
+            "commits": []
+          }
+        }
+      ],
+      "session": {
+        "verdict": "stop",
+        "reasons": ["exports/Q2 is unanswered: one sheet per export, or one per table?"],
+        "parked": []
+      }
+    }
+  ],
+  "queue": [],
+  "agents_can_start": [],
+  "drift": [],
+  "missing": []
+}

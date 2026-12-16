@@ -18,6 +18,12 @@ command-center/queue-items:
   recommendation, validates. JSON Schema cannot tie the recommendation to an option, so recommendation_problems
   does, for every fixture.
 
+long-session/integrated-state:
+- C1 (the schema's part): a loop may carry an optional session verdict, continue, or stop with at least one
+  reason, plus the concerns parked at a gate with its holder. The fixtures hold each verdict, a document without
+  it validates, and a malformed one is rejected. The concern state integrated is not here: per long-session/D19
+  it enters the schema with its row in loop-status's derivation table.
+
 The tests use only the standard library (LOOP.md §4), so they carry a small validator for the subset of JSON
 Schema (draft 2020-12) that the schema uses. The validator refuses any keyword outside that subset, so the schema
 cannot rely on one it would silently ignore, and ValidatorTest checks each keyword it supports.
@@ -865,6 +871,90 @@ class FixtureCoherenceTest(unittest.TestCase):
         for name, doc in self.fixtures:
             counts = [len(item["unblocks"]) for item in doc["queue"]]
             self.assertEqual(counts, sorted(counts, reverse=True), name)
+
+
+# --- long-session/integrated-state C1: the session verdict -------------------------------------------------------
+
+class SessionVerdictTest(unittest.TestCase):
+    """long-session/integrated-state C1: a loop in long-session mode may carry its session verdict, continue or
+    stop with its reasons, plus the concerns parked at a gate with the gate's holder. It is optional, so a
+    document without it validates, and a malformed one is rejected."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.schema = load(SCHEMA)
+        cls.validator = Validator(cls.schema)
+        cls.fixtures = fixtures()
+
+    def sessions(self):
+        return [(name, loop, loop["session"]) for name, doc in self.fixtures for loop in doc["loops"]
+                if "session" in loop]
+
+    def session_doc(self):
+        return copy.deepcopy(next(doc for name, doc in self.fixtures if name == "session.json"))
+
+    def test_it_is_optional(self):
+        self.assertNotIn("session", self.schema["$defs"]["loop"]["required"])
+        without = [name for name, doc in self.fixtures if doc["loops"]
+                   and not any("session" in loop for loop in doc["loops"])]
+        self.assertIn("board.json", without)
+        for name, doc in self.fixtures:
+            with self.subTest(fixture=name):
+                self.assertEqual(self.validator.errors(doc), [])
+        doc = self.session_doc()
+        for loop in doc["loops"]:
+            del loop["session"]
+        self.assertEqual(self.validator.errors(doc), [])
+
+    def test_each_verdict_validates_in_a_fixture(self):
+        verdicts = {session["verdict"] for _, _, session in self.sessions()}
+        self.assertEqual(verdicts, set(self.schema["$defs"]["session"]["properties"]["verdict"]["enum"]))
+        self.assertEqual(verdicts, {"continue", "stop"})
+        self.assertTrue(any(session["parked"] for _, _, session in self.sessions()), "no parked concern")
+
+    def test_a_stop_names_its_reasons_and_a_continue_has_none(self):
+        for name, loop, session in self.sessions():
+            with self.subTest(fixture=name, loop=loop["id"]):
+                if session["verdict"] == "stop":
+                    self.assertTrue(session["reasons"])
+                else:
+                    self.assertEqual(session["reasons"], [])
+
+    def test_a_parked_concern_belongs_to_its_loop(self):
+        for name, loop, session in self.sessions():
+            ids = {concern["id"] for concern in loop["concerns"]}
+            for parked in session["parked"]:
+                with self.subTest(fixture=name, concern=parked["concern"]):
+                    loop_id, concern_id = parked["concern"].split("/")
+                    self.assertEqual(loop_id, loop["id"])
+                    self.assertIn(concern_id, ids)
+
+    def test_rejects_a_malformed_session(self):
+        def first(doc):
+            return doc["loops"][0]["session"]
+
+        def stop(doc):
+            return doc["loops"][1]["session"]
+
+        cases = {
+            "an unknown verdict": lambda d: first(d).update(verdict="pause"),
+            "a capitalised verdict": lambda d: first(d).update(verdict="Continue"),
+            "a stop without reasons": lambda d: stop(d).update(reasons=[]),
+            "a continue with reasons": lambda d: first(d).update(reasons=["why not"]),
+            "an empty reason": lambda d: stop(d).update(reasons=[""]),
+            "no verdict": lambda d: first(d).pop("verdict"),
+            "no parked list": lambda d: first(d).pop("parked"),
+            "an unexpected field": lambda d: first(d).update(budget=10),
+            "a parked concern without a holder": lambda d: first(d)["parked"][0].pop("holder"),
+            "a parked concern without a gate": lambda d: first(d)["parked"][0].pop("gate"),
+            "a parked concern that is not <loop>/<concern>": lambda d: first(d)["parked"][0].update(concern="storage"),
+            "a session that is not an object": lambda d: d["loops"][0].update(session="continue"),
+        }
+        for case, mutate in cases.items():
+            broken = self.session_doc()
+            mutate(broken)
+            with self.subTest(case=case):
+                self.assertNotEqual(self.validator.errors(broken), [])
 
 
 if __name__ == "__main__":

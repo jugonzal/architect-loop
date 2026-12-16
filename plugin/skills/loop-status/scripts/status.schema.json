@@ -137,7 +137,34 @@
         "owner": {"description": "The loop's owner: from its front matter, else LOOP.md's owner; null until known.", "type": ["string", "null"], "minLength": 1},
         "members": {"description": "The loop's members, from its front matter.", "type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
         "goals": {"description": "The loop's goals (G#).", "type": "array", "items": {"$ref": "#/$defs/claim"}},
-        "concerns": {"type": "array", "items": {"$ref": "#/$defs/concern"}}
+        "concerns": {"type": "array", "items": {"$ref": "#/$defs/concern"}},
+        "session": {"$ref": "#/$defs/session"}
+      }
+    },
+    "session": {
+      "description": "The session verdict of a loop in long-session mode (docs/method.md): continue, or stop with its reasons, plus the concerns parked at a gate while the others go on. Absent for a loop that is not in the mode, and wherever the derivation does not compute it yet.",
+      "type": "object",
+      "required": ["verdict", "reasons", "parked"],
+      "additionalProperties": false,
+      "properties": {
+        "verdict": {"description": "continue while the session has work an agent can do alone; stop for an open design question, or a CONTRADICTS against one of the loop's shared decisions.", "enum": ["continue", "stop"]},
+        "reasons": {"description": "Why the session stops, one line each: empty when it continues, at least one when it stops.", "type": "array", "items": {"$ref": "#/$defs/text"}},
+        "parked": {"description": "The concerns whose next step crosses a gate in LOOP.md §2, each in its holder's queue while the others go on.", "type": "array", "items": {"$ref": "#/$defs/parked_concern"}}
+      },
+      "oneOf": [
+        {"properties": {"verdict": {"const": "continue"}, "reasons": {"const": []}}},
+        {"properties": {"verdict": {"const": "stop"}, "reasons": {"type": "array", "minItems": 1}}}
+      ]
+    },
+    "parked_concern": {
+      "description": "A concern parked at a gate during a long session.",
+      "type": "object",
+      "required": ["concern", "gate", "holder"],
+      "additionalProperties": false,
+      "properties": {
+        "concern": {"$ref": "#/$defs/concern_ref"},
+        "gate": {"description": "The key of the gate in LOOP.md §2 that its next step crosses.", "$ref": "#/$defs/text"},
+        "holder": {"description": "The gate's holder by GitHub login, or the loop's owner when the gate names no holder.", "$ref": "#/$defs/text"}
       }
     },
     "concern": {
