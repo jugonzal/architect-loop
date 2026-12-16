@@ -1,9 +1,15 @@
 #!/bin/sh
-# Build a service's image from a commit on main and deploy it to one environment with exactly the config its
-# manifest declares at that commit, then read its /version back (command-center/environments C2, by the convention
-# in command-center/D32; command-center/service-manifests C1, per command-center/D46).
+# Build a service's image from a commit and deploy it to one environment with exactly the config its manifest
+# declares at that commit, then read its /version back (command-center/environments C2, by the convention in
+# command-center/D86; command-center/service-manifests C1, per command-center/D46).
 #
-# It refuses a commit that is not on origin/main. It reads services/<service>/service.json (the probe's is
+# Production takes only a commit on origin/main. Staging takes a commit on origin/main or the head of an
+# origin/loop/* branch (command-center/D86, long-session/D9). Only one loop branch is on staging at a time, so before
+# it deploys a loop branch to staging it reads the commit the service serves, and refuses while that commit is not
+# on origin/main and is on another loop branch, which it names (long-session/deploy-loop-branch C2). When it cannot
+# read that commit (the service is not deployed yet, or /version does not answer), it says so and deploys.
+#
+# It reads services/<service>/service.json (the probe's is
 # scripts/gcp/probe/service.json) as it is in that commit, and refuses a commit without one, a manifest that does
 # not fit the format, or one that leaves a value TODO(owner) for the environment, all before it builds anything or
 # calls gcloud. It builds services/<service>/Dockerfile (the probe's is scripts/gcp/probe/Dockerfile) from the
@@ -53,15 +59,28 @@ else
 fi
 command -v python3 >/dev/null 2>&1 || { echo "deploy: python3 is not installed; it reads $manifest" >&2; exit 1; }
 
-# 1. Only a commit on main.
+# 1. A commit on main, or for staging the head of a loop branch (command-center/D86). The loop branches are fetched
+# with --prune, so a branch deleted on origin no longer counts.
 git -C "$here" fetch --quiet origin main
+git -C "$here" fetch --quiet --prune origin '+refs/heads/loop/*:refs/remotes/origin/loop/*'
 if ! commit=$(git -C "$here" rev-parse --verify --quiet "$sha^{commit}"); then
   echo "deploy: $sha is not a commit in this repository; fetch it, or check the SHA" >&2
   exit 1
 fi
+# The loop branches whose head is the commit, one per line, as origin/loop/<loop>. Empty for a commit on main.
+heads=
 if ! git -C "$here" merge-base --is-ancestor "$commit" origin/main; then
-  echo "deploy: refusing $commit: it is not on origin/main. Only a commit on main is deployed (command-center/D32)." >&2
-  exit 1
+  heads=$(git -C "$here" for-each-ref --points-at="$commit" --format='%(refname:lstrip=2)' refs/remotes/origin/loop)
+  if [ "$env" = production ]; then
+    echo "deploy: refusing $commit: it is not on origin/main. Production deploys only a commit on main" \
+      "(command-center/D86)${heads:+; it is the head of $(echo $heads), which deploys only to staging}." >&2
+    exit 1
+  fi
+  if [ -z "$heads" ]; then
+    echo "deploy: refusing $commit: it is not on origin/main, nor the head of an origin/loop/* branch. Staging" \
+      "deploys a commit on main or a loop branch's head (command-center/D86); push the branch, or check the SHA." >&2
+    exit 1
+  fi
 fi
 if ! git -C "$here" cat-file -e "$commit:$dockerfile" 2>/dev/null; then
   echo "deploy: commit $commit has no $dockerfile" >&2
@@ -82,6 +101,38 @@ sa=$(deploy_account_of "$project")
 registry=$REGION-docker.pkg.dev
 image=$registry/$project/$REPOSITORY/$service:$commit
 echo "deploy $service to $env: commit $commit, project $project, region $REGION"
+
+# 2b. Only one loop branch on staging at a time (long-session/D9). Before a loop branch is deployed, read the commit
+# the service serves from its /version, as step 8 does after the deploy, and refuse while that commit is not on main
+# and is on another loop branch. A commit that cannot be read, or that this repository does not have, is said and
+# deployed over: nothing shows it belongs to another loop branch.
+if [ -n "$heads" ]; then
+  echo "$commit is the head of $(echo $heads)"
+  printf '%s\n' "$heads" >"$tmp/heads"
+  served=
+  if url=$(gcloud run services describe "$service" --region="$REGION" --project="$project" \
+      --impersonate-service-account="$sa" --format='value(status.url)' 2>"$tmp/served.err") && [ -n "$url" ]; then
+    served=$(sh "$here/scripts/gcp/served.sh" "$url/version" 2>"$tmp/served.err") || served=
+  fi
+  if [ -z "$served" ]; then
+    echo "deploy: could not read the commit $service serves on $env ($(tr '\n' ' ' <"$tmp/served.err" | head -c 200));" \
+      "it may not be deployed yet. Deploying without checking which loop branch it serves (long-session/D9)."
+  elif ! now=$(git -C "$here" rev-parse --verify --quiet "$served^{commit}"); then
+    echo "deploy: $service serves $served on $env, which is not a commit in this repository, so no loop branch" \
+      "holds it. Deploying over it."
+  elif git -C "$here" merge-base --is-ancestor "$now" origin/main; then
+    echo "$service serves $now on $env, which is on origin/main"
+  else
+    holders=$(git -C "$here" for-each-ref --contains="$now" --format='%(refname:lstrip=2)' refs/remotes/origin/loop)
+    if [ -n "$holders" ] && ! printf '%s\n' "$holders" | grep -qxF -f "$tmp/heads"; then
+      echo "deploy: refusing $commit: $service on $env serves $now, which is on $(echo $holders) and not on" \
+        "origin/main. Only one loop branch is on staging at a time (long-session/D9): merge that loop into main or" \
+        "deploy main to $service first." >&2
+      exit 1
+    fi
+    echo "$service serves $now on $env${holders:+, which is on $(echo $holders)}"
+  fi
+fi
 
 # 3. The Cloud Scheduler jobs in the region, so that the schedules a manifest no longer declares can be deleted
 # (service-schedules C1). Where Cloud Scheduler is not enabled no job can call the service, so there is none to
