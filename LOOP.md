@@ -15,7 +15,8 @@ it (command-center/D13).
   and holds every gate in §2.
 - **Agents:** plan, design, build, prove and record. They build each concern on its own branch, in its own
   worktree, and open pull requests (§6). They never merge code to `main` and never deploy to a shared
-  environment, unless §2.1 delegates that specific action.
+  environment, unless §2.1 delegates that specific action. The only code merges §2.1 delegates are into a
+  `loop/*` branch, never into `main`.
 
 ## 2. Gates: always stop for the owner
 
@@ -63,6 +64,7 @@ Standing permissions the owner grants on purpose. Anything not listed here is no
 | Action | Scope | Granted by, date |
 | --- | --- | --- |
 | Merge a loop-document PR: its base is `main`, every file it changes is under `docs/loops/`, every commit its new evidence lines cite is already on `main`, and its checks pass. Run loop-status's `scripts/check_loop_pr.sh` from the installed release first (§5); if it fails, leave the PR for the owner | `docs/loops/` only, never a PR that changes anything else | architect-loop default, confirmed by Juan, 2026-10-19; delete this row to revoke |
+| Write to a loop branch, for a loop in long-session mode (`mode: long-session`): merge a concern PR whose base is `loop/<loop>` once its checks pass and its body carries the independent verdict lines of long-session/D3, a HOLDS for each of its claims and a review with no blocking finding, both written by an agent in a fresh context that did not write the code; and merge `origin/main` into `loop/<loop>`, resolving conflicts only inside the `touches` of that loop's concerns and stopping for the owner on a conflict in any other path (long-session/D6). If anything is missing, leave the PR or the merge for the owner | `loop/*` branches only; never a PR or a merge into `main` | Juan, 2026-12-15 (long-session/D17); delete this row to revoke |
 
 ## 3. Environments
 
@@ -143,7 +145,7 @@ The plugin is not an environment: a release is a tagged commit on `main` that th
 | Install the skills from a checkout | `sh scripts/install.sh --user`, or `--project <dir>` | copies `plugin/skills/loop-*` |
 | Release the plugin | owner only (§2) | |
 | Bootstrap an environment | `sh scripts/gcp/bootstrap.sh <staging\|production> --billing-account=<ID> --budget=<amount>` | owner only (§2: spending, cloud IAM). Idempotent: it prints each change, and a second run prints `0 changes`. Needs the project ID in `scripts/gcp/projects.txt`. See `docs/runbooks/deploy.md` |
-| Deploy | `sh scripts/gcp/deploy.sh <service> <staging\|production> <sha>` | owner only (§2). Refuses a commit not on `origin/main`, builds that commit (not the working tree) for linux/amd64, and fails unless `/version` then answers it. `probe` deploys `scripts/gcp/probe/`. Roll back by deploying the previous commit. See `docs/runbooks/deploy.md` |
+| Deploy | `sh scripts/gcp/deploy.sh <service> <staging\|production> <sha>` | owner only (§2). To production it deploys only a commit on `origin/main`; to staging it also takes the head of a `loop/*` branch, one loop branch on staging at a time (command-center/D86, long-session/D9). It refuses any other commit, builds that commit (not the working tree) for linux/amd64, and fails unless `/version` then answers it. `probe` deploys `scripts/gcp/probe/`. Roll back by deploying the previous commit. See `docs/runbooks/deploy.md` |
 | Verify a deploy | `sh scripts/gcp/served.sh <the row's /version URL> <sha>` | needs no credentials, so agents may run it against any environment they can read. Prints the served commit, and exits 1 if it is not `<sha>` |
 | App tests and types | `cd app && npm install --no-package-lock && npm test && npm run typecheck` | the app's own packages, not the root's; Node 20.19.4 or 22. `npm run check:status` fails when `app/src/api/status.gen.ts` no longer matches the status schema, and `npm run generate:status` rewrites it. CI runs these in `.github/workflows/app.yml` |
 | Build and submit the app | `cd app && eas build --profile <staging\|production> --platform all`, then `eas submit --profile <staging\|production> --platform all --latest` | owner only (§2: store and beta submissions; it needs the Expo account). Build from a clean checkout of a commit on `origin/main`: `cli.requireCommit` refuses uncommitted work. A store build cannot be recalled: roll back by building and submitting the previous commit |
@@ -180,6 +182,11 @@ The plugin is not an environment: a release is a tagged commit on `main` that th
   `services/` under `plugin/`.
 - **Branches.** A concern is built on `<loop>/<concern>`, in its own worktree, from an up-to-date `main`.
   Loop-document changes go on `docs/<loop>-<topic>`. Other work uses `feat/`, `fix/`, `perf/`, `chore/`, `docs/`.
+- **Loop branches.** A loop in long-session mode (`mode: long-session` in its README's front matter) has one
+  branch, `loop/<loop>`, cut from `main`. Its concern branches are cut from `loop/<loop>` and their PRs target it,
+  and agents merge into it only as §2.1 allows (long-session/D2, D17). `loop/<loop>` reaches `main` only through
+  the owner's merge with a merge commit, never a squash or a rebase, so the commits staging proved, and their
+  `Concern:` trailers, become ancestors of `main` (long-session/D12).
 - **Code and loop documents never share a pull request.** A code PR never changes `docs/loops/`. A
   loop-document PR changes nothing else, and only records what is already on `main`.
 - **Concern trailer.** Every commit for a concern ends with `Concern: <loop>/<concern>`, and so does its PR body.
