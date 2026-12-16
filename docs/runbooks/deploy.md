@@ -1,4 +1,4 @@
-# Runbook: create an environment, and deploy a service to it from a commit on main
+# Runbook: create an environment, and deploy a service to it from a commit on main or, to staging, a loop branch
 
 **Status:** draft — partly run (steps 1 to 5 and 13, on staging) | **Last run as written:** 2026-10-23 on
 staging by Juan, step 13's three exports; the deploys' own output was not reported. Before that, on 2026-10-22,
@@ -7,14 +7,16 @@ from this runbook (see Corrections). Step 13 succeeding means steps 9, 11 and 12
 not recorded here, and neither is a run of step 4's listings or of steps 6 to 8, 10, 14 or 15.
 
 Use this to create staging or production on GCP, or to check one, and to deploy a service (or the probe) from a
-commit on `main` with exactly the config its manifest declares. Afterwards the environment's project exists with its
+commit on `main` with exactly the config its manifest declares, or to staging from the head of a `loop/*` branch
+(step 17, command-center/D86). Afterwards the environment's project exists with its
 registry, deploy identity, budget and what the services' manifests declare (APIs, runtime identities, Firestore
 databases), and the service's `/version` answers the commit that was deployed. Written from `scripts/gcp/` before
 its first real run (command-center/environments, command-center/service-manifests): every expected output below is
 what the scripts print against the fakes in `tests/`, and every failure signature is what Google Cloud is known to
 answer, not what a run here showed. Correct it after the first run. Since then steps 2 and 3, and step 4's second
 bootstrap, have run on staging and printed what is written. Step 5's outputs and step 13's exports have been read
-against staging, and they are written below as observed. Every other step is still as drafted.
+against staging, and they are written below as observed. Every other step is still as drafted. Step 17 was
+written from `scripts/gcp/deploy.sh` and `tests/test_deploy_loop_branch.py` before its first real run.
 
 ## Quick reference
 
@@ -25,6 +27,7 @@ git fetch origin && sh scripts/gcp/deploy.sh probe staging "$(git rev-parse orig
 sh scripts/gcp/served.sh https://probe-<PROJECT_NUMBER>.us-east1.run.app/version "$(git rev-parse origin/main)"
 gcloud secrets create <SECRET> --project=<PROJECT_ID> --replication-policy=automatic --data-file=<FILE>   # each one named
 sh scripts/gcp/bootstrap.sh staging --billing-account=<BILLING_ACCOUNT_ID> --budget=<AMOUNT>   # lets each service read its own
+git fetch origin && sh scripts/gcp/deploy.sh <service> staging "$(git rev-parse origin/loop/<LOOP>)"   # staging only
 sh scripts/gcp/deploy.sh <service> production <SHA>
 ```
 
@@ -202,7 +205,8 @@ sh scripts/gcp/deploy.sh probe staging "$sha"
   gcloud's deploy progress with `Service URL: https://probe-<PROJECT_NUMBER>.us-east1.run.app`, and last
   `deployed probe to staging: https://probe-<PROJECT_NUMBER>.us-east1.run.app/version answers <SHA>`.
 - **Failure looks like:**
-  - `deploy: refusing <SHA>: it is not on origin/main`: the commit is not on main. Expected in step 8.
+  - `deploy: refusing <SHA>: it is not on origin/main, nor the head of an origin/loop/* branch`: the commit is
+    neither on main nor a pushed loop branch's head. Expected in step 8. To deploy a loop branch, see step 17.
   - `deploy: commit <SHA> has no scripts/gcp/probe/service.json`: the commit predates the manifests. Deploy a
     later commit.
   - `Cannot connect to the Docker daemon`: start Docker.
@@ -241,8 +245,9 @@ sh scripts/gcp/deploy.sh probe staging "$(git rev-parse HEAD)"; echo "exit $?"
 git switch main && git branch -D probe/refusal
 ```
 
-- **Success prints:** `deploy: refusing <SHA>: it is not on origin/main. Only a commit on main is deployed
-  (command-center/D32).` and `exit 1`. Nothing is built or deployed, and step 7 still prints the earlier SHA.
+- **Success prints:** `deploy: refusing <SHA>: it is not on origin/main, nor the head of an origin/loop/* branch.
+  Staging deploys a commit on main or a loop branch's head (command-center/D86); push the branch, or check the
+  SHA.` and `exit 1`. Nothing is built or deployed, and step 7 still prints the earlier SHA.
 - **Failure looks like:** a build starts: stop it (Ctrl-C) and flag `scripts/gcp/deploy.sh` for `/loop-build`.
 - **Safe to re-run:** yes. The branch is local and deleted at the end.
 
@@ -494,6 +499,47 @@ gcloud scheduler jobs describe <service>-<name> --location=us-east1 --project=<P
 - **Safe to re-run:** yes. A deploy updates each declared job in place and deletes only the service's jobs that its
   manifest does not declare; jobs that call other services, or live in another region, are left alone.
 
+### 17. Deploy a loop branch to staging (long-session/deploy-loop-branch C1 to C3)
+
+Staging, and never production, also takes the head of a `loop/<loop>` branch on origin (command-center/D86,
+long-session/D9), so a loop's integrated work can run on staging before it graduates to `main`. Only one loop
+branch is on staging at a time: before it deploys a loop branch, `deploy.sh` reads the commit the service serves
+from its `/version`, and refuses while that commit is not on `main` and is on another loop branch. It checks the
+service it deploys, so deploy each service the loop changed, and the others from the same head if they must match.
+If staging is paused (the owner paused it on 2026-11-29), resuming it comes first, and is the owner's (LOOP.md §2,
+spending).
+
+```bash
+git fetch origin && sha=$(git rev-parse origin/loop/<LOOP>)
+sh scripts/gcp/deploy.sh <service> staging "$sha"
+sh scripts/gcp/served.sh https://<service>-<PROJECT_NUMBER>.us-east1.run.app/version "$sha"
+```
+
+- **Success prints:** as step 6, with two lines after the first: `<SHA> is the head of origin/loop/<LOOP>`, then
+  what the service serves now, one of `<service> serves <SERVED> on staging, which is on origin/main`,
+  `<service> serves <SERVED> on staging, which is on origin/loop/<LOOP>` (an earlier commit of the same loop), or
+  `deploy: could not read the commit <service> serves on staging (<why>); it may not be deployed yet. Deploying
+  without checking which loop branch it serves (long-session/D9).` (for a service never deployed, `<why>` is
+  gcloud's error from `run services describe`; for one whose `/version` fails, `served.sh`'s). Last, `deployed <service> to staging: ... answers <SHA>`, and `served.sh`
+  prints the SHA.
+- **Failure looks like:**
+  - `deploy: refusing <SHA>: <service> on staging serves <SERVED>, which is on origin/loop/<OTHER> and not on
+    origin/main. Only one loop branch is on staging at a time (long-session/D9): merge that loop into main or
+    deploy main to <service> first.`: another loop holds staging. Nothing was built or deployed. Either that loop
+    graduates first, or put the service back on main (`sh scripts/gcp/deploy.sh <service> staging "$(git
+    rev-parse origin/main)"`, the owner's call, since it takes staging from that loop), then re-run this step.
+  - `deploy: refusing <SHA>: it is not on origin/main, nor the head of an origin/loop/* branch`: the SHA is an
+    older commit of the loop branch, the branch was not pushed, or it was deleted on origin (`deploy.sh` fetches
+    `loop/*` with `--prune`). Fetch, and deploy the branch's current head.
+  - `deploy: refusing <SHA>: it is not on origin/main. Production deploys only a commit on main
+    (command-center/D86); it is the head of origin/loop/<LOOP>, which deploys only to staging.`: `production`
+    was named. A loop reaches production only through `main`.
+  - `deploy: <service> serves <SERVED> on staging, which is not a commit in this repository`: the served commit
+    is on no branch fetched here (for instance a loop branch deleted since). Nothing shows another loop holds
+    staging, so it deploys over it.
+  - The rest as step 6.
+- **Safe to re-run:** yes. A newer head of the same loop deploys over an earlier one.
+
 ## Verify
 
 ```bash
@@ -522,6 +568,8 @@ yet deployed.
 - **A bad manifest:** revert it in a pull request and deploy the revert. A commit from before the manifests
   existed cannot be deployed: `deploy.sh` refuses a commit without one. Nor can a commit whose manifest leaves a
   value `TODO(owner)` for that environment: on staging, that is every runner or threads commit before 1bdb337.
+- **A loop branch on staging:** deploy `main` to each service the loop was deployed to, as step 17's first
+  failure says. That also frees staging for another loop.
 - **The probe:** it can stay, since it scales to zero. Deleting it is
   `gcloud run services delete probe --region=us-east1 --project=<PROJECT_ID>`.
 - **What does not roll back:**
