@@ -107,6 +107,45 @@ export type Served1 =
       serves?: null;
     };
 /**
+ * The session verdict of a loop in long-session mode (docs/method.md): continue, or stop with its reasons, plus the concerns parked at a gate while the others go on. Absent for a loop that is not in the mode, and wherever the derivation does not compute it yet.
+ *
+ * This interface was referenced by `LoopStatus`'s JSON-Schema
+ * via the `definition` "session".
+ */
+export type Session = {
+  /**
+   * continue while the session has work an agent can do alone; stop for an open design question, or a CONTRADICTS against one of the loop's shared decisions.
+   */
+  verdict: 'continue' | 'stop';
+  /**
+   * Why the session stops, one line each: empty when it continues, at least one when it stops.
+   */
+  reasons: Text[];
+  /**
+   * The concerns whose next step crosses a gate in LOOP.md §2, each in its holder's queue while the others go on.
+   */
+  parked: ParkedConcern[];
+} & Session1;
+/**
+ * A concern, written <loop>/<concern>.
+ *
+ * This interface was referenced by `LoopStatus`'s JSON-Schema
+ * via the `definition` "concern_ref".
+ */
+export type ConcernRef = string;
+export type Session1 =
+  | {
+      verdict?: 'continue';
+      reasons?: [];
+    }
+  | {
+      verdict?: 'stop';
+      /**
+       * @minItems 1
+       */
+      reasons?: [unknown, ...unknown[]];
+    };
+/**
  * Something that needs a person. detail's shape follows kind.
  *
  * This interface was referenced by `LoopStatus`'s JSON-Schema
@@ -160,13 +199,6 @@ export type QueueItem = {
  */
 export type QueueKind =
   'question' | 'review' | 'ship' | 'record' | 'proof' | 'fact' | 'stuck' | 'contradiction' | 'refused_pr';
-/**
- * A concern, written <loop>/<concern>.
- *
- * This interface was referenced by `LoopStatus`'s JSON-Schema
- * via the `definition` "concern_ref".
- */
-export type ConcernRef = string;
 export type QueueItem1 =
   | {
       kind?: 'question';
@@ -298,6 +330,7 @@ export interface Loop {
    */
   goals: Claim[];
   concerns: Concern[];
+  session?: Session;
 }
 /**
  * A claim (C#) or a goal (G#), with every evidence line about it.
@@ -444,6 +477,23 @@ export interface Pr {
 export interface Branch {
   name: Text;
   exists: boolean | null;
+}
+/**
+ * A concern parked at a gate during a long session.
+ *
+ * This interface was referenced by `LoopStatus`'s JSON-Schema
+ * via the `definition` "parked_concern".
+ */
+export interface ParkedConcern {
+  concern: ConcernRef;
+  /**
+   * The key of the gate in LOOP.md §2 that its next step crosses.
+   */
+  gate: string;
+  /**
+   * The gate's holder by GitHub login, or the loop's owner when the gate names no holder.
+   */
+  holder: string;
 }
 /**
  * An open question (Q#). Its options, its recommendation and its default are kept apart: the recommendation is the answer the file recommends, and the default is what happens if nobody answers. A question written before options were recorded has no options and no recommendation, and shows only the question, what it blocks and its default.
