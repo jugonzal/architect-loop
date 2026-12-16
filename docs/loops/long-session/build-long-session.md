@@ -1,6 +1,6 @@
 ---
 needs: [integrated-state]
-touches: [plugin/skills/loop-build/SKILL.md, plugin/skills/loop-build/templates/]
+touches: [plugin/skills/loop-build/SKILL.md, plugin/skills/loop-build/templates/, plugin/skills/loop-build/scripts/merge_main.sh, tests/test_merge_main.py]
 effects: [a plugin release so that sessions can run the mode (the owner releases it; gates: release)]
 ships-to: main
 ---
@@ -9,24 +9,29 @@ ships-to: main
 ## Done when
 
 - **C1** `/loop-build <loop> --long` builds every ready concern of a loop in long-session mode, one worktree each,
-  with branches cut from `loop/<loop>` and PRs based on it (per D2). It merges each PR into `loop/<loop>` only
-  after the independent proof and review of D3, then recomputes status and starts what became ready. Prove: G1's
-  local run on a fixture loop, with the transcript and the loop branch's history, on local.
-- **C2** The session stops only at the conditions of D5: an open design question, or a CONTRADICTS against a
-  shared decision, which stops the loop. A concern whose next step crosses a gate is parked in its holder's queue
-  while the others go on. Prove: three local runs on the fixture loop, with an open question, a contradicted
-  shared decision and a gated effect injected, each stopping or parking as D5 says, on local.
-- **C3** When `main` moves, the session merges it into `loop/<loop>`, resolves conflicts inside the loop's
-  `touches`, and stops for the owner on any other conflict (per D6). Prove: two local runs on the fixture loop,
-  with a conflicting commit on `main` inside and outside its `touches`, on local.
+  with branches cut from `loop/<loop>` and PRs based on it (per D2). It merges each PR into `loop/<loop>` only once
+  its body carries the independent verdict of D3, then reruns `/loop-status` and starts what became ready, and ends
+  when the session verdict says `stop` or nothing is ready. Prove: the first real loop that opts in (per D14), with
+  its transcript and the loop branch's history, on local.
+- **C2** `scripts/merge_main.sh <loop>` merges `origin/main` into `loop/<loop>`, and on a conflict lists the
+  conflicting paths and exits with one code when all are inside the loop's concerns' `touches` (the agent resolves
+  them) and another when any is outside (the session stops for the owner), per D6. Prove: unit tests against a
+  scratch repository, with a clean merge and conflicts inside and outside `touches`, in CI on main.
 
 ## Design
 
 ### Where we are
 
-### Options
+- Verified (`plugin/skills/loop-build/SKILL.md` steps 3, 10 and "Building in parallel", main @4d18e94): branches are
+  cut from `origin/<main>`, the PR's base must be `<main>`, and the coordinating session merges nothing.
 
 ### Approach
+
+Per D2, D3, D5, D6, D14 and D15. Add a "Long session" section beside "Building in parallel": the coordinator
+creates `loop/<loop>` from `origin/main` if it is missing, runs `merge_main.sh` whenever `main` moves, builds each
+ready concern in a worktree subagent, asks a fresh subagent for `/loop-prove`'s independent mode, merges under
+the §2.1 row of D17, and loops on `/loop-status`'s session verdict. The PR-body template gains the independent
+verdict lines in the format `integrated-state` fixes.
 
 ## Decisions
 
