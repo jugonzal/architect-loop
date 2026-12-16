@@ -104,6 +104,7 @@ time waiting, and none of the three is what the owner most wants to spend attent
 | D16 | D12 is guarded by the ship brief, which asks for a merge commit, and by `loop-status`, which reports as drift a loop whose branch is on `main` by content but whose head is not an ancestor of `main`. No repository setting changes. | Juan, 2026-12-15 | |
 | D17 | One `LOOP.md` §2.1 row covers both agent writes to a loop branch: merging an independently proven concern PR (D3), and merging `origin/main` into it with conflicts resolved only inside the loop's `touches` (D6). It never covers anything into `main`. | Juan, 2026-12-15 | |
 | D18 | The status service gets no new facts: it already reads each PR's base and derives with the terminal's `loop_status.py`. `status-service-loop-branches` adds a parity test and the staging read; if the test shows a gap, design widens it. | Juan, 2026-12-15 | |
+| D19 | The `integrated` state enters the status schema in the same PR as its row in `loop-status`'s derivation table, its derivation in `loop_status.py`, and its look on the app's board, all in `status-reads-loop-branch`, so every commit on `main` agrees with `tests/test_status_schema.py`'s check that the schema's states are the table's. `integrated-state` keeps the method text, the loop template and the optional `session` object. | Juan, 2026-12-16 | Found when building `integrated-state`: its first attempt stopped on the app's exhaustive state lists and that test |
 
 ## Questions
 

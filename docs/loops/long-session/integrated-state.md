@@ -10,10 +10,10 @@ ships-to: main
 
 - **C1** `docs/method.md` defines long-session mode (per D1, D2), the concern state `integrated` (its PR merged into
   `loop/<loop>` with an independent HOLDS in its body, and none of its work on `main`) and its place in the state
-  table just above `building`, and the rule of D4 for a `needs` inside the loop. `status.schema.json` accepts
-  `integrated`, and a loop-level `session` verdict: `continue`, or `stop` with its reasons, plus the concerns
-  parked at a gate (per D5, D15). Prove: schema fixture tests with an `integrated` concern, each session verdict
-  and an unknown state, in CI on main.
+  table just above `building`, and the rule of D4 for a `needs` inside the loop. `status.schema.json` accepts an
+  optional loop-level `session` verdict: `continue`, or `stop` with its reasons, plus the concerns parked at a gate
+  (per D5, D15). The state enum is `status-reads-loop-branch`'s to change (per D19). Prove: schema fixture tests
+  with each session verdict, one without it, and a malformed one, in CI on main.
 - **C2** `docs/method.md` and the loop template define the README's `mode:` front matter, the Integration section
   (one row per check: the claims it covers as `<concern>/C<n>`, how it is proven, and the decision that approved
   it, per D8, D10), and the independent verdict line a concern PR's body carries (per D3, D15). Prove: the
@@ -26,6 +26,9 @@ ships-to: main
 ### Where we are
 
 - Verified (`status.schema.json` line 78, main @4d18e94): the state enum has no `integrated`.
+- Verified (a probe on main @9e82760, 2026-12-16): adding `integrated` to the enum fails the app's typecheck in
+  `app/src/features/loops/board.ts` and `look.ts`, which list every state on purpose, and fails
+  `tests/test_status_schema.py`'s check that the enum equals `loop-status`'s table. Hence D19.
 - Verified (`loop_status.py` `proof_section`, main @4d18e94): status already reads a PR body's "How it was proven
   before the merge" section, so the independent verdict can live beside it in the same body.
 - Verified (`app/package.json`, `.github/workflows/app.yml`): `npm run check:status` fails when the generated types
