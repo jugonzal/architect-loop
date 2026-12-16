@@ -107,11 +107,16 @@ For each concern, `/loop-status` checks these in order, and the first that match
 | open | a blocking question is unanswered or a decision it needs was superseded; or, before anything is built, its contract is incomplete |
 | blocked | nothing is built yet, and something in `needs` is not done |
 | ready | nothing is built yet (no branch, PR or commit carries its name), and nothing stands in the way |
+| integrated | in a loop in long-session mode, its PR is merged into `loop/<loop>` with an independent HOLDS in its body, and none of its work is on `main` |
 | building | its branch or PR exists, and none of its work is on `main` |
 | merged | its work is on `main`, and its `ships-to` environment does not serve it yet |
 | shipped | `ships-to` serves it, and some claim has no current HOLDS there |
 | stale | every claim held, but its `touches` or a decision it needs changed since |
 | done | every claim has a current HOLDS on `ships-to` |
+
+A `needs` on another concern is met when its work is on `main` and each of its claims holds on some environment
+(command-center/D50). Inside a loop in long-session mode, a `needs` on another concern of the same loop is met
+once that concern is integrated. A `needs` on another loop's concern or decision is met as everywhere else.
 
 A loop with no concerns is **open** (design must cut them). A loop is **backlog** until one of its concerns is designed or built, **active** while it is being worked on, and **done**
 when every concern is done and every goal holds. Status also lists what needs the owner, sorted by how much
@@ -124,6 +129,58 @@ before a merge goes in the code PR's body, where the reviewer reads it. Evidence
 a commit already on `main`, except a spike's answer, which may cite the branch it ran on. So a loop document can
 never describe work that is still on a branch, and agents may merge loop-document PRs themselves, under a
 standing permission in `LOOP.md` §2.1 that `check_loop_pr.sh` verifies before every merge.
+
+## Long-session mode
+
+A loop may opt in to long-session mode, so that its concerns stop waiting on the owner one at a time. It opts in
+with `mode: long-session` in its README's front matter. A loop without that line works exactly as the rest of this
+page says.
+
+The loop gets one branch, `loop/<loop>`, cut from `main`. Each concern is still built on `<loop>/<concern>`, in its
+own worktree, but its branch is cut from `loop/<loop>` and its PR is based on it, not on `main`. An agent merges a
+concern PR into the loop branch once its checks are green and a second agent, in a fresh context and not the one
+that built it, has rerun its proof and reviewed its diff. That merge is a standing permission in `LOOP.md` §2.1.
+A merged concern is **integrated**: its PR is in `loop/<loop>` with an independent HOLDS in its body, and none of
+its work is on `main` yet. The session then goes straight on to whatever that merge made ready. Agents merge
+`main` into `loop/<loop>` whenever `main` moves, and stop for the owner on a conflict outside the loop's `touches`.
+
+The independent agent writes its verdicts in the concern PR's body, under the proof from the build: one line per
+claim, and one line for the diff.
+
+```
+Independent C1: HOLDS (rung 3, local, @<branch-sha>) · <one line of evidence>
+Independent C2: HOLDS (rung 1, local, @<branch-sha>) · <one line of evidence>
+Independent review: no blocking finding
+```
+
+A verdict line has the form of `loop-prove`'s line before a merge, marked `Independent`. The review line is
+`Independent review: no blocking finding`, or `Independent review: blocking: <finding>`. A concern is integrated
+only when every claim has an independent HOLDS and the review has no blocking finding.
+
+Status gives the loop a **session verdict**. It is `continue` while agents have work they can do alone. It is
+`stop`, with its reasons, when a design question is open, or a CONTRADICTS falsifies one of the loop's shared
+decisions. A CONTRADICTS local to one concern sends only that concern to design. A concern whose next step crosses
+a gate in `LOOP.md` §2 is **parked**: it waits in the queue of that gate's holder, by GitHub login, and the session
+goes on without it. The verdict lists every parked concern with its gate and holder. Parking at a gate is not the
+state `parked`, which only a decision sets.
+
+Once every concern is on `loop/<loop>`, design writes the loop's **Integration** section, and the owner approves it
+as a decision before it runs. It is the integration suite: one row per check, the claims it covers, how it is
+proven, and the decision that approved it.
+
+```
+## Integration
+
+| Check | Covers | Prove | Approved by |
+| --- | --- | --- | --- |
+| A spreadsheet imported on staging is exported unchanged | `parser/C1`, `writer/C1` | `sh scripts/roundtrip.sh <url>`, on staging | D7 |
+```
+
+Covers lists claims as `<concern>/C<n>`, comma-separated. The owner deploys the head of `loop/<loop>` to
+staging, and only there. When a check passes, each claim it covers gets a staging HOLDS. A claim no check covers
+keeps its local rung and shows as a named gap, which the owner accepts or closes. The loop branch reaches `main`
+only when every check passes on the same served commit, and only through the owner's merge with a merge commit,
+so the commits staging proved become commits on `main` and every evidence line still cites one.
 
 ## Why each verb exists
 

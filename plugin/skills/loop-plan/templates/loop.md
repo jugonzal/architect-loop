@@ -13,7 +13,11 @@ members: []
      write a real loop. The front matter names people by GitHub login: `owner:` is the loop's one owner, its
      architect, and `members:` the others who see its items but do not act on them. /loop-status sends each
      item to the holder of the gate it crosses in LOOP.md §2, and any other item to the owner. To park the
-     loop, add `parked: D<n>` to the front matter, naming the decision. -->
+     loop, add `parked: D<n>` to the front matter, naming the decision. To run the loop in long-session mode,
+     add `mode: long-session`: its concerns are built on branches cut from `loop/<loop>`, an agent merges each
+     into that branch after an independent proof and review, and the branch reaches main through the owner's
+     merge once the Integration section's checks pass on staging (docs/method.md, Long-session mode). Without
+     the line, the loop works as usual. -->
 
 ## Goals
 
@@ -68,6 +72,22 @@ check it), missing. Concerns add the detail for their own touches.>
 -->
 
 | # | Question | Blocks | Default if unanswered |
+| --- | --- | --- | --- |
+
+## Integration
+
+<!-- Only for a loop in long-session mode; delete this section otherwise. Design writes it once every concern is
+     on `loop/<loop>`, and the owner approves it as a decision before it runs. One row per check: what it checks,
+     the claims it covers as `<concern>/C<n>` (comma-separated), how and where it is proven, and the decision that
+     approved it. When a check passes on staging, each claim it covers gets a staging HOLDS. A claim no check
+     covers keeps its local rung and shows as a named gap. For example:
+
+| Check | Covers | Prove | Approved by |
+| --- | --- | --- | --- |
+| An export requested at 09:00 arrives by 09:05 | `export-worker/C1`, `notifier/C2` | 20 timed requests, on staging | D4 |
+-->
+
+| Check | Covers | Prove | Approved by |
 | --- | --- | --- | --- |
 
 ## Evidence
