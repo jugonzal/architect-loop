@@ -49,6 +49,11 @@ Standing permissions the owner grants on purpose. Anything not listed here is no
 | Merge a loop-document PR: its base is `<main>`, every file it changes is under `docs/loops/`, every commit its new evidence lines cite is already on `<main>`, and its checks pass. Run loop-status's `scripts/check_loop_pr.sh` first; if it fails, leave the PR for the owner | `docs/loops/` only, never a PR that changes anything else | architect-loop default; delete this row to revoke |
 | <e.g. merge to the `staging` branch, which CD deploys to staging> | <staging only> | <owner, YYYY-MM-DD> |
 
+<!-- Optional, for a project whose loops may run in long-session mode (`mode: long-session` in a loop README's
+front matter). To grant it, move this row into the table above and fill in the owner and date:
+| Write to a loop branch, for a loop in long-session mode (`mode: long-session`): merge a concern PR whose base is `loop/<loop>` once its checks pass and its body carries the independent verdict lines, a HOLDS for each of its claims and a review with no blocking finding, both written by an agent in a fresh context that did not write the code; and merge `origin/<main>` into `loop/<loop>`, resolving conflicts only inside the `touches` of that loop's concerns and stopping for the owner on a conflict in any other path. If anything is missing, leave the PR or the merge for the owner | `loop/*` branches only; never a PR or a merge into `<main>` | <owner, YYYY-MM-DD>; delete this row to revoke |
+-->
+
 ## 3. Environments
 
 | Environment | Where | Agents may read | Agents may write | Deployed by | Served commit: a command that prints its SHA | Verify with |
@@ -90,6 +95,13 @@ command prints, not what a document says.
 
 - **Branches.** A concern is built on `<loop>/<concern>`, in its own worktree, from an up-to-date `<main>`.
   Loop-document changes go on `docs/<loop>-<topic>`. Other work uses `feat/`, `fix/`, `perf/`, `chore/`, `docs/`.
+<!-- Optional, with the long-session row of §2.1:
+- **Loop branches.** A loop in long-session mode (`mode: long-session` in its README's front matter) has one
+  branch, `loop/<loop>`, cut from `<main>`. Its concern branches are cut from `loop/<loop>` and their PRs target it,
+  and agents merge into it only as §2.1 allows. `loop/<loop>` reaches `<main>` only through the owner's merge with
+  a merge commit, never a squash or a rebase, so the commits it proved, and their `Concern:` trailers, become
+  ancestors of `<main>`.
+-->
 - **Code and loop documents never share a pull request.** A code PR never changes `docs/loops/`. A
   loop-document PR changes nothing else, and only records what is already on `<main>`.
 - **Concern trailer.** Every commit for a concern ends with `Concern: <loop>/<concern>`, and so does its PR body.

@@ -48,6 +48,13 @@ contract and the owner reviews it before it takes effect.
    - Is the default delegation right, so agents merge pull requests that change only `docs/loops/` and only
      record what is on `main`? (If not, delete that row from §2.1.)
 
+   If the owner adopts long-session mode, where a loop collects its concerns on a `loop/<loop>` branch and
+   reaches `main` through one merge by the owner, offer the optional long-session row the template keeps commented
+   out in §2.1, with its "Loop branches" convention in §6. It lets agents merge an independently proven and
+   reviewed concern PR into a `loop/*` branch, and merge `main` into that branch, never anything into `main`.
+   Uncomment both only on the owner's yes, with the owner's name and the date in the row; otherwise leave them
+   commented out.
+
 3. **Write `LOOP.md`** from [templates/LOOP.md](templates/LOOP.md). Keep every section, and write `TODO(owner)` for
    anything unanswered rather than inventing it. Mark inferred values `(inferred)` so the owner can confirm them.
    The served-commit command for each environment matters most: without it, `/loop-status` cannot tell a merged
@@ -115,6 +122,10 @@ say-so.
   users.
 - **Delegated by default (§2.1):** merging a pull request that changes only `docs/loops/` and records only what is
   on the main branch, checked by loop-status's `scripts/check_loop_pr.sh`. The owner may delete this row.
+- **Offered, not granted (§2.1, commented out in the template):** for long-session mode, merging into a `loop/*`
+  branch a concern PR whose checks pass and whose body carries an independent HOLDS for each claim and an
+  independent review with no blocking finding, and merging the main branch into a `loop/*` branch with conflicts
+  resolved only inside that loop's `touches`. Never anything into the main branch.
 
 Other loop skills use these defaults when a project has no `LOOP.md`, except the delegation, which needs a
 `LOOP.md` that grants it.
