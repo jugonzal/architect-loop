@@ -38,6 +38,8 @@ and ask before reading it, leave the PR for the owner, and mention `/loop-init` 
   concern's open questions.
 - `/loop-design <loop>/<concern>`: one concern, for example one that `/loop-status` shows as open or
   contradicted.
+- `/loop-design <loop> integration`: the integration suite of a loop in long-session mode, once every concern
+  is `integrated`. See [Long-session mode](#long-session-mode).
 
 ## Steps
 
@@ -116,6 +118,36 @@ and ask before reading it, leave the PR for the owner, and mention `/loop-init` 
 8. **Report** in a few lines: what was decided, which concerns are now ready (from `/loop-status`), what is still
    open and what it blocks, and the next command, usually `/loop-build <loop> --ready` to build every ready
    concern in parallel, or `/loop-prove` for a spike.
+
+## Long-session mode
+
+A loop runs in long-session mode only when its README's front matter says `mode: long-session` (docs/method.md,
+Long-session mode). Without that line, everything above applies unchanged.
+
+**Opting in.** When the owner wants a loop in long-session mode, ask it as a question like any other, with what
+it changes: concern branches cut from `loop/<loop>`, an agent merging each into that branch after an independent
+proof and review, and one merge to `main` by the owner once the Integration section's checks pass on staging. On
+the owner's yes, record it as a shared decision and add `mode: long-session` to the README's front matter in the
+same PR, citing that decision. Never set it, or remove it, without the owner's yes in this conversation; turning
+it off is a new decision too.
+
+**The integration suite** (`/loop-design <loop> integration`). Run it only when `/loop-status <loop>` shows every
+concern `integrated`; otherwise name the ones that are not and stop.
+
+1. Read what was built: the code on `loop/<loop>` (`git fetch origin` and read `origin/loop/<loop>`, never your
+   working tree), every concern's claims, and each concern PR's proof and independent verdict lines.
+2. Draft the README's Integration section, in the template's format: one row per check, what it checks, the
+   claims it covers as `<concern>/C<n>`, and how it is proven on staging (the command and what passing looks
+   like). Leave Approved by empty in the draft.
+3. Under the draft, list every claim no check covers. Each one stays at its local rung and shows as a named gap
+   once the suite runs; ask the owner whether to accept each gap or add a check for it.
+4. For each check, name the claim it would catch if that claim were false, and how it would fail. The suite is
+   written after the build, so it risks fitting what was built rather than what was meant: this list is how the
+   owner judges which. A check that would pass even if every claim it covers were false is not a check; say so.
+5. Ask the owner to approve the suite, one question with the options (approve, change named checks, close named
+   gaps). Record the approval as a shared decision, and fill each row's Approved by with that `D#`. Nothing runs
+   the suite before that decision is on `main`. Changing an approved suite (a check added, dropped or reworded,
+   a claim moved) needs a new decision that supersedes it, and the changed rows cite the new one.
 
 ## Revising after a contradiction
 
