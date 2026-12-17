@@ -105,6 +105,7 @@ time waiting, and none of the three is what the owner most wants to spend attent
 | D17 | One `LOOP.md` §2.1 row covers both agent writes to a loop branch: merging an independently proven concern PR (D3), and merging `origin/main` into it with conflicts resolved only inside the loop's `touches` (D6). It never covers anything into `main`. | Juan, 2026-12-15 | |
 | D18 | The status service gets no new facts: it already reads each PR's base and derives with the terminal's `loop_status.py`. `status-service-loop-branches` adds a parity test and the staging read; if the test shows a gap, design widens it. | Juan, 2026-12-15 | |
 | D19 | The `integrated` state enters the status schema in the same PR as its row in `loop-status`'s derivation table, its derivation in `loop_status.py`, and its look on the app's board, all in `status-reads-loop-branch`, so every commit on `main` agrees with `tests/test_status_schema.py`'s check that the schema's states are the table's. `integrated-state` keeps the method text, the loop template and the optional `session` object. | Juan, 2026-12-16 | Found when building `integrated-state`: its first attempt stopped on the app's exhaustive state lists and that test |
+| D20 | A concern PR based on `loop/<loop>` still appears in the owner's queue as a review item, as optional reading. A long session never waits for it: the independent verdict of D3 is what merges the PR, and the session verdict of D5 ignores review items. | Juan, 2026-12-16 | Raised by building `status-reads-loop-branch` |
 
 ## Questions
 
