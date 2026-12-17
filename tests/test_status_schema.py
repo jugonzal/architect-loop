@@ -24,6 +24,13 @@ long-session/integrated-state:
   it validates, and a malformed one is rejected. The concern state integrated is not here: per long-session/D19
   it enters the schema with its row in loop-status's derivation table.
 
+long-session/status-reads-loop-branch:
+- C1 (the schema's part, per long-session/D19): the state integrated is in the schema, just above building as in
+  the derivation table, and session.json holds a concern in it, so StatesTest's checks cover it.
+- C2 and C3 (the schema's part): a long-session loop may carry its integration, its branch's head, whether it is
+  on main, the staging rows that run it, and its named gaps. It is optional, session.json holds one before and one
+  after the merge to main, with a gap of each kind, and a malformed one is rejected.
+
 The tests use only the standard library (LOOP.md §4), so they carry a small validator for the subset of JSON
 Schema (draft 2020-12) that the schema uses. The validator refuses any keyword outside that subset, so the schema
 cannot rely on one it would silently ignore, and ValidatorTest checks each keyword it supports.
@@ -949,6 +956,79 @@ class SessionVerdictTest(unittest.TestCase):
             "a parked concern without a gate": lambda d: first(d)["parked"][0].pop("gate"),
             "a parked concern that is not <loop>/<concern>": lambda d: first(d)["parked"][0].update(concern="storage"),
             "a session that is not an object": lambda d: d["loops"][0].update(session="continue"),
+        }
+        for case, mutate in cases.items():
+            broken = self.session_doc()
+            mutate(broken)
+            with self.subTest(case=case):
+                self.assertNotEqual(self.validator.errors(broken), [])
+
+
+# --- long-session/status-reads-loop-branch: the integrated state and a loop branch's integration ------------------
+
+class IntegrationTest(unittest.TestCase):
+    """long-session/status-reads-loop-branch: integrated sits just above building, and a long-session loop may carry
+    its integration (its branch, head, whether it is on main, its runs on staging and its named gaps)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.schema = load(SCHEMA)
+        cls.validator = Validator(cls.schema)
+        cls.fixtures = fixtures()
+
+    def session_doc(self):
+        return copy.deepcopy(next(doc for name, doc in self.fixtures if name == "session.json"))
+
+    def integrations(self):
+        return [(name, loop, loop["integration"]) for name, doc in self.fixtures for loop in doc["loops"]
+                if "integration" in loop]
+
+    def test_integrated_is_just_above_building(self):
+        states = self.schema["$defs"]["concern_state"]["enum"]
+        self.assertEqual(states[states.index("integrated") + 1], "building")
+        found = [c for _, doc in self.fixtures for _, c in concerns_of(doc) if c["state"] == "integrated"]
+        self.assertTrue(found, "no fixture holds an integrated concern")
+        self.assertTrue(all(pr["base"].startswith("loop/") for c in found for pr in c["inputs"]["prs"]))
+
+    def test_it_is_optional_and_the_fixtures_hold_one_before_and_one_after_the_merge(self):
+        self.assertNotIn("integration", self.schema["$defs"]["loop"]["required"])
+        self.assertEqual({i["on_main"] for _, _, i in self.integrations()}, {True, False})
+        doc = self.session_doc()
+        for loop in doc["loops"]:
+            loop.pop("integration", None)
+        self.assertEqual(self.validator.errors(doc), [])
+
+    def test_gaps_name_a_claim_of_their_loop_and_come_only_once_on_main(self):
+        kinds = set()
+        for name, loop, integration in self.integrations():
+            with self.subTest(fixture=name, loop=loop["id"]):
+                self.assertEqual(integration["branch"], "loop/%s" % loop["id"])
+                if not integration["on_main"]:
+                    self.assertEqual(integration["gaps"], [])
+                for gap in integration["gaps"]:
+                    self.assertEqual(gap["claim"].split("/")[0], loop["id"])
+                    self.assertIsNotNone(find_claim(dict(loops=[loop]), gap["claim"]), gap["claim"])
+                    kinds.add(gap["covered_by"] is None)
+        self.assertEqual(kinds, {True, False}, "a gap of each kind: covered and unproven, and uncovered")
+
+    def test_rejects_a_malformed_integration(self):
+        def imports(doc):
+            return doc["loops"][0]["integration"]
+
+        def archive(doc):
+            return next(l for l in doc["loops"] if l["id"] == "archive")["integration"]
+
+        cases = {
+            "a branch that is not loop/<loop>": lambda d: imports(d).update(branch="imports"),
+            "a head that is not a sha": lambda d: imports(d).update(head="HEAD"),
+            "on_main as text": lambda d: imports(d).update(on_main="no"),
+            "no runs": lambda d: imports(d).pop("runs"),
+            "no gaps": lambda d: imports(d).pop("gaps"),
+            "an unexpected field": lambda d: imports(d).update(squashed=True),
+            "a gap without why": lambda d: archive(d)["gaps"][0].pop("why"),
+            "a gap without covered_by": lambda d: archive(d)["gaps"][1].pop("covered_by"),
+            "a gap whose claim is not <loop>/<concern>/C<n>": lambda d: archive(d)["gaps"][0].update(claim="mover/C1"),
+            "an integrated state spelled otherwise": lambda d: d["loops"][0]["concerns"][0].update(state="integrating"),
         }
         for case, mutate in cases.items():
             broken = self.session_doc()

@@ -54,10 +54,15 @@
     {"label": "staging-build", "at": "main"},
     {"tree": "project", "commit": "docs", "message": "Write the loops"},
 
+    {"branch": "loop/imports", "at": "main"},
+    {"branch": "imports/parser", "at": "main"},
+    {"commit": "parser-1", "on": "imports/parser", "files": {"src/imports/parser.py": "SHEETS = 3\n"}, "message": "Parse a spreadsheet into one row per report\n\nConcern: imports/parser"},
+    {"merge": "parser-merge", "into": "loop/imports", "from": "imports/parser", "message": "Merge pull request #15 from example/imports/parser"},
+
     {"branch": "docs/reports-record-2026-10-20", "at": "main"},
     {"commit": "record-1", "on": "docs/reports-record-2026-10-20", "append": {"LOOP.md": "\nA line the record step should not have written.\n"}, "message": "Record what the reports loop shipped"}
   ],
-  "branches": ["reports/retries", "reports/stacked", "reports/stacked-base", "docs/reports-record-2026-10-20"],
+  "branches": ["reports/retries", "reports/stacked", "reports/stacked-base", "docs/reports-record-2026-10-20", "loop/imports"],
   "pull_refs": {"9": "record-1"},
   "served": {"staging": "staging-build", "production": "worker-merge", "vault": "staging-build"},
   "checks_on_main": "success",
@@ -74,7 +79,8 @@
     {"number": 10, "title": "Add the stacked change", "head": "reports/stacked", "base": "reports/stacked-base", "state": "MERGED", "draft": false, "merge": "stacked-merge", "checks": "SUCCESS", "files": ["src/stacked.py"], "body": "Stacked on another branch.\n\nConcern: reports/stacked\n"},
     {"number": 12, "title": "Send a welcome email with a sample report on sign-up", "head": "onboarding/welcome", "base": "main", "state": "MERGED", "draft": false, "merge": "welcome-merge", "checks": "SUCCESS", "files": ["src/onboarding/welcome.py"], "body": "A welcome email on sign-up.\n\nConcern: onboarding/welcome\n"},
     {"number": 13, "title": "List every waiting item in a digest", "head": "inbox/digest", "base": "main", "state": "MERGED", "draft": false, "merge": "digest-merge", "checks": "SUCCESS", "files": ["src/digest/digest.py"], "body": "A digest of waiting items.\n\nConcern: inbox/digest\n"},
-    {"number": 14, "title": "Export reports as CSV, first try", "head": "reports/exporter", "base": "main", "state": "CLOSED", "draft": false, "merge": null, "checks": "FAILURE", "files": ["src/export/csv.py"], "body": "Abandoned.\n\nConcern: reports/exporter\n"}
+    {"number": 14, "title": "Export reports as CSV, first try", "head": "reports/exporter", "base": "main", "state": "CLOSED", "draft": false, "merge": null, "checks": "FAILURE", "files": ["src/export/csv.py"], "body": "Abandoned.\n\nConcern: reports/exporter\n"},
+    {"number": 15, "title": "Parse a spreadsheet into one row per report", "head": "imports/parser", "base": "loop/imports", "state": "MERGED", "draft": false, "merge": "parser-merge", "checks": "SUCCESS", "files": ["src/imports/parser.py"], "body": "## What this changes\n\nA spreadsheet is parsed into one row per report.\n\n## How it was proven before the merge\n\n- [x] C1: HOLDS (rung 5, local): 3 sheets give 3 rows\n\nIndependent C1: HOLDS (rung 3, local, @0c1d2e3) · reran the parser on 3 sheets: 3 rows\nIndependent review: no blocking finding\n\nConcern: imports/parser\n"}
   ],
   "other_repositories": {
     "example/tools": {
