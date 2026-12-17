@@ -121,6 +121,14 @@ LONG_SESSION = "long-session"
 INDEPENDENT_RE = re.compile(r"^\s*(?:[-*]\s+(?:\[[ xX]\]\s+)?)?Independent (C\d+): (HOLDS|CONTRADICTS|UNPROVEN)\b")
 INDEPENDENT_REVIEW_RE = re.compile(r"^\s*(?:[-*]\s+(?:\[[ xX]\]\s+)?)?Independent review: (.+?)\s*$")
 NO_BLOCKING = "no blocking finding"
+# The shared decisions a CONTRADICTS line names, for the session verdict (long-session/D5): <loop>/D<n> anywhere in
+# its text, or a bare D<n> right after "contradicts" (loop-prove writes "contradicts <loop>/D2").
+DECISION_REF_RE = re.compile(r"(?<![\w/-])([A-Za-z0-9][A-Za-z0-9._-]*)/(D\d+)\b")
+CONTRADICTS_BARE_RE = re.compile(r"\bcontradicts (D\d+)\b", re.I)
+# The gates whose holder performs the action, not an agent (LOOP.md §2's "Never done by an agent" list, and the
+# template's keys for it while §2 names none). Each comes after the merge to main, so for a loop in long-session mode
+# after its branch graduates: an effect that crosses one parks nothing during the session.
+HOLDER_PERFORMS = ("merge", "deploy", "migration", "release", "store")
 COVERS_RE = re.compile(r"(?:([A-Za-z0-9][A-Za-z0-9._-]*)/)?([A-Za-z0-9][A-Za-z0-9._-]*)/(C\d+)\b")
 PR_REF_RE = re.compile(r"^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#?(\d+)$")
 REPO_PATH_RE = re.compile(r"^([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?):(.+)$")
@@ -256,6 +264,18 @@ def read_evidence(lines):
         elif EVIDENCE_LIKE_RE.match(line):
             unreadable.append(line.strip())
     return out, unreadable, any_line
+
+
+def holder_performed_gates(loop_md):
+    """The keys LOOP.md §2 lists under its "Never done by an agent" bullet, with merge and deploy, which every ship
+    and review crosses; HOLDER_PERFORMS while §2 lists none there."""
+    keys, inside = [], False
+    for line in addressing.section(loop_md, "gates"):
+        if re.match(r"^[-*]\s", line):
+            inside = "never done by an agent" in line.lower()
+        if inside:
+            keys += [m.group(1).strip("`") for m in addressing.GATE_RE.finditer(line)]
+    return set(keys or HOLDER_PERFORMS) | {addressing.MERGE, addressing.DEPLOY}
 
 
 def read_integration(lines):
@@ -1733,6 +1753,9 @@ class Derivation:
         queue = self.queue()
         agents = self.agents()
         queue = self.sort_queue(queue + self.stuck(queue, agents))
+        for loop, loop_doc in zip(self.p.loops, doc["loops"]):
+            if loop.long_session:
+                loop_doc["session"] = self.session(loop, queue)
         doc.update({
             "queue": queue,
             "agents_can_start": agents,
@@ -1740,6 +1763,68 @@ class Derivation:
             "missing": self.missing(),
         })
         return doc
+
+    # Long-session mode: whether the session goes on (long-session/D5, D14, D15, D20).
+
+    def session(self, loop, queue):
+        """The session verdict of a loop in long-session mode: stop, with one reason per cause, for an unanswered
+        question that blocks one of its concerns that is not done, and for a claim whose latest verdict contradicts
+        one of its shared decisions; continue otherwise. parked lists each concern whose next step crosses a gate,
+        with the gate's holder; parking stops nothing. Review items never count (D20)."""
+        reasons = []
+        # Questions, README's first, in the order their files list them.
+        blocked = {}
+        for c in loop.concerns:
+            if c.state in ("done", "parked"):
+                continue
+            for q in self.blocked_by.get(c.ref, []):
+                blocked.setdefault(q["ref"], (q, []))[1].append(c.ref)
+        order = [q["ref"] for q in loop.questions] + [q["ref"] for c in loop.concerns for q in c.questions]
+        for ref in sorted(blocked, key=lambda r: (order.index(r) if r in order else len(order), r)):
+            q, refs = blocked[ref]
+            reasons.append("%s is unanswered and blocks %s: %s" % (ref, ", ".join(refs), q["question"]))
+        # Contradictions of the loop's shared decisions, from any loop's concerns, as the table finds them: a claim's
+        # latest verdict is CONTRADICTS and no decision is dated after it.
+        live = {d["id"] for d in loop.decisions if not d["struck"]}
+        for c in self.p.concerns():
+            own = {d["id"] for d in c.decisions}
+            for claim, line in c.contradictions:
+                named = [d for l, d in DECISION_REF_RE.findall(line["text"]) if l == loop.id]
+                if c.loop is loop:
+                    named += [d for d in CONTRADICTS_BARE_RE.findall(line["text"]) if d.upper() not in own]
+                named = list(dict.fromkeys(d.upper() for d in named if d.upper() in live))
+                if named:
+                    reasons.append("%s/%s CONTRADICTS %s (%s, %s, rung %d): %s" % (
+                        c.ref, claim["id"], ", ".join("%s/%s" % (loop.id, d) for d in named), line["date"],
+                        line["environment"], line["rung"], line["text"]))
+        # Parked: a concern the session would take on next whose effects cross a gate an agent crosses only on its
+        # holder's yes, and a concern whose queue item, a ship or a proof, waits on a gate's holder.
+        parked = []
+
+        def park(ref, gate, holder):
+            entry = {"concern": ref, "gate": gate, "holder": holder or addressing.OWNER}
+            if entry not in parked:
+                parked.append(entry)
+
+        after_graduation = holder_performed_gates(self.p.loop_md)
+        for c in loop.concerns:
+            if c.state not in ("ready", "building"):
+                continue
+            for effect in c.effects:
+                for gate in self.book.gates(effect)[0]:
+                    if gate not in after_graduation:
+                        park(c.ref, gate, self.book.holders.get(gate) or self.book.owner([loop.id]))
+        refs = {c.ref for c in loop.concerns}
+        for item in queue:
+            if item["kind"] in ("ship", "proof") and item["gate"]:
+                for ref in item["concerns"]:
+                    if ref in refs:
+                        park(ref, item["gate"], item["waits_on"])
+        order = [c.ref for c in loop.concerns]
+        gates = list(self.book.holders) or list(addressing.KEYS)
+        parked.sort(key=lambda e: (order.index(e["concern"]),
+                                   gates.index(e["gate"]) if e["gate"] in gates else len(gates), e["gate"]))
+        return {"verdict": "stop" if reasons else "continue", "reasons": reasons, "parked": parked}
 
     # Step 6: what needs a person.
 
@@ -2521,6 +2606,13 @@ def loop_board(doc, loop):
         if integration["gaps"]:
             lines.append("Gaps (%d), for the owner to accept or close" % len(integration["gaps"]))
             lines += ["  %s: %s" % (g["claim"], g["why"]) for g in integration["gaps"]]
+    session = loop.get("session")
+    if session:
+        parts = [session["verdict"]] + session["reasons"]
+        if session["parked"]:
+            parts.append("parked: %s" % ", ".join("%s at %s (%s)" % (p["concern"], p["gate"], p["holder"])
+                                                  for p in session["parked"]))
+        lines.append("Session: %s" % " · ".join(parts))
     if loop["concerns"]:
         lines.append("")
         rows = [("concern", "state", "evidence", "next")]

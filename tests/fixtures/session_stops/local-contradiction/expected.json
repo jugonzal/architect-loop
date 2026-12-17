@@ -1,0 +1,5 @@
+{
+  "comment": "The imports loop continues. parser's CONTRADICTS names no decision of the loop (it mentions billing/D1 in passing); totals' C1 contradicts its own D1, which it records; totals' C2 contradicts billing/D1, another loop's decision; and dedupe's contradiction of imports/D2 has a decision dated after it. Each sends only its concern to design. billing has no mode, so it gets no session.",
+  "imports": {"verdict": "continue", "reasons": [], "parked": []},
+  "billing": null
+}

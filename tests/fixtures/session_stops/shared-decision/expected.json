@@ -1,0 +1,11 @@
+{
+  "comment": "The imports loop stops: parser's latest C1 verdict contradicts imports/D2, and totals' C1 contradicts D1, which totals does not record itself, so it is the loop's D1. totals' C2 CONTRADICTS names no decision: it is local, and no reason. storage is blocked on parser, which stops nothing on its own.",
+  "imports": {
+    "verdict": "stop",
+    "reasons": [
+      "imports/parser/C1 CONTRADICTS imports/D2 (2026-12-10, staging, rung 3): a sheet of 20,000 rows loses every row past 10,000, which contradicts imports/D2",
+      "imports/totals/C1 CONTRADICTS imports/D1 (2026-12-11, staging, rung 3): an .xlsx sheet is refused before it is counted, which contradicts D1"
+    ],
+    "parked": []
+  }
+}

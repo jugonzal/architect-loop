@@ -1,0 +1,11 @@
+{
+  "comment": "The imports loop stops: README Q1 blocks storage and parser's own Q1 blocks its C1, one reason each, README first. README Q2 blocks nothing and Q3 blocks only exports, which a decision parked, so neither is a reason.",
+  "imports": {
+    "verdict": "stop",
+    "reasons": [
+      "imports/Q1 is unanswered and blocks imports/storage: Store rows in one table or one per sheet?",
+      "imports/parser/Q1 is unanswered and blocks imports/parser: Is a blank header row an error?"
+    ],
+    "parked": []
+  }
+}
