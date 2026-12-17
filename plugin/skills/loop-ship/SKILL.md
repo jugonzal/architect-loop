@@ -1,6 +1,6 @@
 ---
 name: loop-ship
-description: Prepare a deploy to a shared environment (staging, production) for the owner to perform, then check what the environment actually serves afterwards. Finds every merged concern the environment does not serve yet, writes a brief (what goes out, proof so far, the manual steps the concerns declared as effects, risks, rollback, verify commands), stops for the owner, and after the deploy runs read-only verification and records a ship line in each concern. Use when work is merged and ready to go out, before a deploy, right after one, or when the owner says "ready to ship", "deploy to staging/prod", "what's going out", "check the deploy", or runs /loop-ship.
+description: Prepare a deploy to a shared environment (staging, production) for the owner to perform, then check what the environment actually serves afterwards. Finds every merged concern the environment does not serve yet, writes a brief (what goes out, proof so far, the manual steps the concerns declared as effects, risks, rollback, verify commands), stops for the owner, and after the deploy runs read-only verification and records a ship line in each concern. Use when work is merged and ready to go out, before a deploy, right after one, to brief a long-session loop's branch for staging and its merge to main, or when the owner says "ready to ship", "deploy to staging/prod", "what's going out", "check the deploy", or runs /loop-ship.
 license: MIT
 metadata:
   author: architect-loop
@@ -36,7 +36,7 @@ every PR for the owner, and mention `/loop-init` once.
 1. **Find what goes out.** Run `/loop-status`. Read the environment's served commit (`LOOP.md` §3), take the
    candidate (usually `origin/<main>`), and list every concern, across all loops, whose work is in
    `<served>..<candidate>`, plus any commits there that belong to no concern. If you cannot learn the served
-   commit, say so; that is a finding in itself.
+   commit, say so; that is a finding in itself. For a loop in long-session mode, see "A loop branch" below.
 
 2. **Write the brief.** Put it in the promotion PR's body if the project ships through PRs, otherwise in chat:
 
@@ -75,6 +75,46 @@ every PR for the owner, and mention `/loop-init` once.
    `- YYYY-MM-DD · ship · verified · <env> @<served-sha> · <what was checked>` (or `FAILED`, with what failed), on a
    `docs/ship-<env>-<date>` branch. Open the PR and merge it as described in Boundary. Then hand off to `/loop-prove <loop>/<concern> <env>` for each
    claim that should now be proven there.
+
+### A loop branch (long-session mode)
+
+`/loop-ship staging <loop>`, for a loop whose README has `mode: long-session`, ships the head of `loop/<loop>`
+instead of `<main>`. Staging only: a loop branch never goes to production or any other environment, and reaches
+them only through `<main>`. Only one loop branch can be on staging at a time: if staging serves another loop's
+branch, say so; that loop graduates first, or the owner puts staging back on `<main>`.
+
+8. **Brief the loop branch.** The candidate is `git fetch origin && git rev-parse origin/loop/<loop>`, not
+   `origin/<main>`. Write the brief as in step 2, with these differences:
+   - **Concerns:** every concern PR merged into `loop/<loop>`, with the independent verdict lines from its PR body
+     (`Independent C<n>: …`, `Independent review: …`). A concern without an independent HOLDS for each claim and a
+     review with no blocking finding is not integrated: flag it as blocking.
+   - **Integration:** the loop README's Integration section, each check with the claims it covers and the decision
+     that approved it. If the section is missing or the owner has not approved it, stop and point at
+     `/loop-design`: an unapproved suite does not run. List every claim no check covers as a named gap, at its
+     local rung, for the owner to accept or close.
+   - **Manual steps:** every concern's `effects`, as in step 2.
+   - **Deploy:** one line per service the loop changes, with the project's own deploy command from `LOOP.md` §4
+     and the head as the commit (for example `deploy.sh <service> staging <head>`), plus any service that must
+     run the same head.
+   - **Verify:** each service's served-commit command from `LOOP.md` §3 with the head, then the suite's checks,
+     which `/loop-prove` runs.
+
+   Then stop for the owner, as in step 4.
+
+9. **Recommend one thing.** Once the owner has deployed and `/loop-prove` has run the suite, read every service's
+   served commit again.
+   - **Every check passed, all on the same served commit:** recommend that the owner merge `loop/<loop>` into
+     `<main>` with a merge commit, never a squash or a rebase, so the commits staging proved, and their `Concern:`
+     trailers, become ancestors of `<main>` and every evidence line can cite one. Recommend nothing else: no
+     partial merge, no cherry-pick.
+   - **Any check failed, or the checks ran on different commits:** recommend no merge. The loop goes to `<main>`
+     whole or not at all, and a failing concern is fixed on the branch, not reverted out of it. Hand off to
+     `/loop-build` if the cause is known or `/loop-diagnose` if not, then brief the new head again.
+
+10. **After the owner's merge,** check that the served head is on `<main>`
+    (`git merge-base --is-ancestor <head> origin/<main>`). If it is not, the branch was squashed or rebased: that
+    is a finding for the owner, and nothing is recorded. Otherwise write a ship line for each of the loop's
+    concerns as in step 7, citing the served head, now on `<main>`, and hand the suite's verdicts to `/loop-prove`.
 
 ## Notes
 
