@@ -26,6 +26,12 @@ commit and the environment it was made on.
   experiment and record the answer for `/loop-design` to turn into a decision.
 - **For a stale concern**: code under its `touches`, or a decision it needs, changed after its last proof.
   Prove again on what is served now.
+- **Independent** (`/loop-prove <loop>/<concern> --independent <pr>`), for a loop in long-session mode: a concern
+  PR whose base is `loop/<loop>` is proven again by an agent in a fresh context that did not write its code.
+  Output: the independent verdict lines in the PR body. See "Independent proof" below.
+- **Integration** (`/loop-prove <loop> --integration`), for a loop in long-session mode: the owner has approved
+  the loop's Integration section and deployed the head of `loop/<loop>` to staging. Output: a verdict per check,
+  and after the owner's merge, the staging evidence lines. See "Integration run" below.
 
 ## Boundary
 
@@ -102,6 +108,59 @@ the PR for the owner, and mention `/loop-init` once.
    - **UNPROVEN**: record it as a named gap, with who can close it in its needs segment. Never report it as passing.
 
 9. **Report** in the format below, leading with the verdict.
+
+## Independent proof
+
+For a concern PR whose base is `loop/<loop>`. Its verdict is what lets an agent merge the PR into the loop branch
+under `LOOP.md` §2.1, so it must come from outside the builder's head.
+
+1. **Check you may.** Run in a fresh context. If you wrote any commit on the PR's branch, or built it in this
+   session, stop: someone else must prove it. Check the PR's base is `loop/<loop>`; otherwise this is an ordinary
+   proof before a merge.
+2. **Check out the PR head** in a worktree of your own, detached at its head commit, and pin that commit. Read the
+   concern's Done when, its `touches`, and the proof the builder wrote in the PR body.
+3. **Rerun the proof.** Run each claim's proof as the PR body states it, and the checks from `LOOP.md` §4. Do not
+   trust the builder's results; get your own.
+4. **Check each test fails without the change.** Revert the non-test paths to the PR's base
+   (`git checkout <base-sha> -- <paths>`), run the test, then restore the head (`git checkout <head-sha> -- .`). A
+   test that still passes does not prove its claim.
+5. **Review the diff** against its merge base with `loop/<loop>`, for correctness and for scope: every changed
+   path is inside the concern's `touches`, and nothing under `docs/loops/`. A finding is blocking if the code is
+   wrong, a path is out of scope, or a claim has no proof that could fail.
+6. **Write the lines** in the PR body, under the builder's proof and without changing it, one per claim and one
+   for the review, in the format of the method's "Long-session mode":
+
+   ```text
+   Independent C1: HOLDS (rung 3, local, @<head-sha>) · <one line of evidence>
+   Independent review: no blocking finding
+   ```
+
+   or `Independent review: blocking: <finding>`. Edit only the body (`gh pr edit <n> --body-file <file>`).
+
+Never commit to, push to or rebase the branch, and do not merge the PR. A CONTRADICTS, an UNPROVEN or a blocking
+finding is the verdict: report it, and fixing is `/loop-build`'s. The lines hold only for the commit they cite: if
+the head moves, prove it again.
+
+## Integration run
+
+For a loop in long-session mode whose Integration section the owner has approved as a decision.
+
+1. **Check it may run.** Every check row names the decision that approved it; if one does not, stop and point at
+   `/loop-design <loop>`.
+2. **Read the served commit first**, from every staging row of `LOOP.md` §3 the checks use, and
+   `git fetch origin && git rev-parse origin/loop/<loop>`. If any row serves anything other than that head,
+   refuse, and say what it serves.
+3. **Run every check** as its Prove column says, on staging, and give each a verdict (HOLDS, CONTRADICTS or
+   UNPROVEN, rung, `staging @<head-sha>`, evidence). Read the served commit again at the end; if it moved, the run
+   does not count.
+4. **All or nothing.** Recommend merging `loop/<loop>` to `main`, with a merge commit, only when every check
+   passed on the same served commit. Otherwise name the failing checks and the claims they cover; the fix goes on
+   the loop branch through `/loop-build`, and the whole suite runs again on the new head.
+5. **After the owner's merge**, check that `<head-sha>` is an ancestor of `origin/main`. Then write one staging
+   evidence line per covered claim, in that claim's concern file, citing that head, as in step 7:
+   `- YYYY-MM-DD · C1 · HOLDS · rung 1 · staging @<head-sha> · integration check "<check>" · <evidence>`. Open the
+   PR and merge it as described in Boundary. A claim no check covers gets no line: it keeps its local rung and
+   shows as a named gap for the owner to accept or close.
 
 ## Report format
 
