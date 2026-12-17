@@ -16,6 +16,17 @@ C<n>, C<m>. Relies on: <its needs, e.g. `job-contract`, `<loop>/D2`>.
 - [ ] Smoke test: `<command>`, <result>
 - [ ] C<n>: HOLDS | CONTRADICTS | UNPROVEN (rung <r>, <where>, @<sha>): <one line of evidence>
 
+<!-- Only in a loop in long-session mode, whose PRs are based on loop/<loop>. The builder leaves this section empty:
+an agent in a fresh context, not the one that built it, writes it with `/loop-prove <loop>/<concern> --independent
+<pr>`. One line per claim, and one for the diff. The PR is merged into loop/<loop> only when every claim has an
+independent HOLDS and the review has no blocking finding. The review line is `Independent review: no blocking
+finding`, or `Independent review: blocking: <finding>`. -->
+
+## Independent verdict
+
+Independent C<n>: HOLDS | CONTRADICTS | UNPROVEN (rung <r>, local, @<branch-sha>) · <one line of evidence>
+Independent review: no blocking finding
+
 ## Still to prove after the merge
 
 - C<n> on <environment>: <how>. `/loop-prove` records it in the concern once that environment serves this.
