@@ -1,8 +1,9 @@
 {
-  "comment": "What the derivation table in loop-status SKILL.md gives for world.json, worked out by hand from the table, one row and definition at a time; each concern file in project/ says why. Each queue item is addressed by step 6: LOOP.md §2 names no keys, so a gated item keeps its gate and waits on its loop's owner (ben for reports, whose members are ana and carla; ana, from LOOP.md §1, for onboarding, which names no owner:), and each loop names the same owner and members (status-people C1), and the drift has one line saying so. The test derives the world both from gathered and from supplied facts and compares both with this.",
+  "comment": "What the derivation table in loop-status SKILL.md gives for world.json, worked out by hand from the table, one row and definition at a time; each concern file in project/ says why. imports is in long-session mode: parser is merged into loop/imports with an independent HOLDS, so it is integrated, and storage, which needs it, is ready (long-session/D4). Each queue item is addressed by step 6: LOOP.md §2 names no keys, so a gated item keeps its gate and waits on its loop's owner (ben for reports, whose members are ana and carla; ana, from LOOP.md §1, for onboarding, which names no owner:), and each loop names the same owner and members (status-people C1), and the drift has one line saying so. The test derives the world both from gathered and from supplied facts and compares both with this.",
   "loops": {
     "audit": "open",
     "billing": "parked",
+    "imports": "active",
     "inbox": "unknown",
     "onboarding": "done",
     "reports": "active",
@@ -11,6 +12,7 @@
   "people": {
     "audit": {"owner": "ana", "members": []},
     "billing": {"owner": "ana", "members": []},
+    "imports": {"owner": "ana", "members": []},
     "inbox": {"owner": "ana", "members": []},
     "onboarding": {"owner": "ana", "members": []},
     "reports": {"owner": "ben", "members": ["ana", "carla"]},
@@ -18,6 +20,8 @@
   },
   "concerns": {
     "billing/invoices": "parked",
+    "imports/parser": "integrated",
+    "imports/storage": "ready",
     "inbox/digest": "unknown",
     "onboarding/welcome": "done",
     "reports/archive": "parked",
@@ -55,6 +59,7 @@
     {"id": "record/reports/contract", "kind": "record", "unblocks": [], "gate": null, "waits_on": "ben", "visible_to": ["ana", "carla"]}
   ],
   "agents_can_start": [
+    {"concern": "imports/storage", "action": "build", "command": "/loop-build imports/storage"},
     {"concern": "reports/exporter", "action": "build", "command": "/loop-build reports/exporter"},
     {"concern": "search/alerts", "action": "build", "command": "/loop-build search/alerts"},
     {"concern": "search/indexer", "action": "build", "command": "/loop-build search/indexer"},

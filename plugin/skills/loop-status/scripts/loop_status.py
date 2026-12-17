@@ -81,8 +81,8 @@ addressing = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(addressing)
 
 # The rows of the derivation table, in its order, plus unknown; and step 5's loop states, plus unknown.
-CONCERN_STATES = ("parked", "contradicted", "open", "blocked", "ready", "building", "merged", "shipped", "stale",
-                  "done", "unknown")
+CONCERN_STATES = ("parked", "contradicted", "open", "blocked", "ready", "integrated", "building", "merged", "shipped",
+                  "stale", "done", "unknown")
 LOOP_STATES = ("parked", "open", "backlog", "done", "active", "unknown")
 # Step 6's kinds of queue item, then the Record step's, as the queue lists them among items that unblock as much.
 QUEUE_ORDER = ("question", "review", "ship", "proof", "fact", "stuck", "contradiction", "refused_pr", "record")
@@ -115,6 +115,13 @@ ONLY_RE = re.compile(r"\bonly (?P<who>[^,;.]+?) (?:can|could|has|have|holds?)\b"
 NEEDS_SEGMENT_RE = re.compile(r"(?:^|\s·\s+)needs (?P<who>gate:[a-z][a-z0-9-]*|[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9]))"
                               r"{0,38}): (?P<what>\S.*?)\s*$")
 PROOF_HEADING_RE = re.compile(r"^#{2,3}\s+How it was proven", re.I)
+# Long-session mode (docs/method.md): the independent verdict lines in a concern PR's body, and the claims an
+# Integration check covers, written <concern>/C<n> (or <loop>/<concern>/C<n>).
+LONG_SESSION = "long-session"
+INDEPENDENT_RE = re.compile(r"^\s*(?:[-*]\s+(?:\[[ xX]\]\s+)?)?Independent (C\d+): (HOLDS|CONTRADICTS|UNPROVEN)\b")
+INDEPENDENT_REVIEW_RE = re.compile(r"^\s*(?:[-*]\s+(?:\[[ xX]\]\s+)?)?Independent review: (.+?)\s*$")
+NO_BLOCKING = "no blocking finding"
+COVERS_RE = re.compile(r"(?:([A-Za-z0-9][A-Za-z0-9._-]*)/)?([A-Za-z0-9][A-Za-z0-9._-]*)/(C\d+)\b")
 PR_REF_RE = re.compile(r"^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#?(\d+)$")
 REPO_PATH_RE = re.compile(r"^([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?):(.+)$")
 
@@ -249,6 +256,30 @@ def read_evidence(lines):
         elif EVIDENCE_LIKE_RE.match(line):
             unreadable.append(line.strip())
     return out, unreadable, any_line
+
+
+def read_integration(lines):
+    """The rows of a long-session loop's Integration section (docs/method.md): [{check, covers}], where covers is
+    [(loop or None, concern, C#)], read from the Check and Covers columns."""
+    for i in range(len(lines) - 1):
+        if lines[i].strip().startswith("|") and questions.is_separator(lines[i + 1]):
+            header = [cell.lower() for cell in questions.split_row(lines[i])]
+            table = lines[i + 2:]
+            break
+    else:
+        return []
+    check_at = next((n for n, cell in enumerate(header) if cell.startswith("check")), 0)
+    covers_at = next((n for n, cell in enumerate(header) if cell.startswith("covers")), 1)
+    rows = []
+    for line in table:
+        if not line.strip().startswith("|"):
+            break
+        cells = questions.split_row(line)
+        check = cells[check_at].strip() if check_at < len(cells) else ""
+        covers = cells[covers_at].replace("`", "") if covers_at < len(cells) else ""
+        rows.append({"check": check or "a check with no name",
+                     "covers": [(m.group(1), m.group(2), m.group(3)) for m in COVERS_RE.finditer(covers)]})
+    return rows
 
 
 def has_text(lines):
@@ -507,6 +538,11 @@ class Loop:
         self.parked = fm_scalar(fm, "parked")
         self.owner = fm_scalar(fm, "owner")
         self.members = fm_list(fm, "members")
+        # Long-session mode (long-session/D1, D2): the loop's one branch, and its integration suite (D8).
+        self.long_session = fm_scalar(fm, "mode") == LONG_SESSION
+        self.branch = "loop/%s" % loop_id
+        self.integration_rows = read_integration(sections.get("integration", []))
+        self.integration = None
         self.goals = read_items(sections.get("goals", []), "G")
         self.decisions = read_decisions(sections.get("shared decisions", []))
         self.evidence, self.unreadable, _ = read_evidence(sections.get("evidence", []))
@@ -567,6 +603,7 @@ class Concern:
         self.contradictions = []
         self.prove_needs = []
         self.open_by_contract = False
+        self.unverified = None
         self.claim_results = {}
         self.serves = self.served = None
 
@@ -631,6 +668,13 @@ class Project:
                 self.by_ref[c.ref] = c
             self.loops.append(loop)
         self.loop_by_id = {loop.id: loop for loop in self.loops}
+        # The branches of loops in long-session mode. Each belongs to its loop, never to a concern: a loop named loop
+        # with a concern named <x> has the ref loop/<x>, which reads as the branch of a long-session loop <x>.
+        self.loop_branches = {loop.branch: loop for loop in self.loops if loop.long_session}
+
+    def is_loop_branch(self, name):
+        """Whether a branch is a loop branch: a long-session loop's, or any other loop/<x> that is no concern's."""
+        return name in self.loop_branches or (name.startswith("loop/") and name not in self.by_ref)
 
     def concerns(self):
         return [c for loop in self.loops for c in loop.concerns]
@@ -671,6 +715,8 @@ class Project:
         self.on_main = {}
         for repo, entry in sorted(self.pr_facts.items()):
             for pr in entry.get("items") or []:
+                if repo == self.project and pr["head"] in self.loop_branches:
+                    continue  # a long-session loop's branch into main: the loop's, never a concern's work
                 refs = set()
                 if not loop_documents_only(pr.get("files")):
                     if pr["head"] in self.by_ref:
@@ -701,14 +747,16 @@ class Project:
                 m = MERGE_SUBJECT_RE.match(commit.get("subject") or "")
                 if m:
                     branch = m.group(2).split("/", 1)[1] if "/" in m.group(2) else m.group(2)
-                    if branch in self.by_ref:
+                    if branch in self.by_ref and branch not in self.loop_branches:
                         self.by_ref[branch].merges.append(commit["sha"])
         branches = self.facts.get("branches") or {}
         heads = None if branches.get("error") or branches.get("heads") is None else branches["heads"]
+        self.heads = heads
         for c in self.concerns():
             if heads is not None:
-                c.branch_exists = c.ref in heads
-                c.branch_head = heads.get(c.ref)
+                mine = c.ref not in self.loop_branches
+                c.branch_exists = mine and c.ref in heads
+                c.branch_head = heads.get(c.ref) if mine else None
 
     def prs_missing(self, repository):
         entry = self.pr_facts.get(repository)
@@ -979,16 +1027,20 @@ class Derivation:
 
     # Needs (command-center/D50): a need is met once its work is on main and every claim holds on some environment.
 
-    def need_met(self, other):
-        """Whether a concern in some needs is met: {met: True | False | None, detail, missing, prove}. detail
-        completes "<need>, which it needs, ...", missing names the facts an unknown rests on, and prove is the
-        command that would prove one of its unproven claims, when its work is on main."""
+    def need_met(self, other, by=None):
+        """Whether a concern in some needs (of the concern by) is met: {met: True | False | None, detail, missing,
+        prove}. detail completes "<need>, which it needs, ...", missing names the facts an unknown rests on, and prove
+        is the command that would prove one of its unproven claims, when its work is on main."""
         out = {"met": None, "detail": None, "missing": [], "prove": None}
         if other.state is None:
             out["missing"] = ["the state of %s" % other.ref]
             return out
         if other.state == "done":
             return dict(out, met=True, detail="is done")
+        if other.state == "integrated" and by is not None and by.loop is other.loop:
+            # Inside a long-session loop, a need on another of its concerns is met on its loop branch (long-session/D4).
+            return dict(out, met=True, detail="is integrated into %s with an independent HOLDS (long-session/D4)"
+                        % other.loop.branch)
         if other.state == "contradicted":
             # A contradiction is a reason to stop, wherever it was seen.
             return dict(out, met=False, detail="is contradicted")
@@ -1245,7 +1297,7 @@ class Derivation:
                     missing.append("its needs form a cycle: %s" % ", ".join(self.cycles[ref]))
                     continue
                 self.derive_concern(other, chain)
-                need = self.need_met(other)
+                need = self.need_met(other, c)
                 if need["met"] is True:
                     met.append("%s, which it needs, %s" % (other.ref, need["detail"]))
                 elif need["met"] is None:
@@ -1278,6 +1330,32 @@ class Derivation:
         if on_main is None:
             return self.set(c, "unknown", "It has linked work, but whether any of it is on main cannot be read",
                             self.fix_next(c), ["whether its work is on main: %s" % why])
+        # integrated: in a long-session loop, merged into loop/<loop> with every independent verdict (long-session/D3)
+        if on_main is False and c.loop.long_session:
+            missing = self.p.prs_missing(self.p.project)
+            if missing:
+                return self.set(c, "unknown", "Its loop is in long-session mode and none of its work is on main, but "
+                                "without its pull requests integrated and building cannot be told apart",
+                                self.fix_next(c), ["pull requests: %s" % missing])
+            merged = [p for p in c.prs if p["state"] == "merged" and p["base"] == c.loop.branch]
+            checked = [(p, self.lacks_independent(c, p)) for p in merged]
+            done = [p for p, lacks in checked if not lacks]
+            if done:
+                name = pr_name(done[-1], self.p.project)
+                claims = ", ".join(cl["id"] for cl in c.live_claims())
+                return self.set(c, "integrated", "Its pull request %s merged into %s with an independent HOLDS for %s "
+                                "and an independent review with no blocking finding, and none of its work is on main"
+                                % (name, c.loop.branch, claims or "its claims (it has none)"),
+                                "Nothing until %s reaches main: its Integration suite passes on staging, then the "
+                                "owner merges it with a merge commit (long-session/D8, D11, D12)" % c.loop.branch)
+            if checked:
+                pr, lacks = checked[-1]
+                c.unverified = (pr, lacks)
+                name = pr_name(pr, self.p.project)
+                return self.set(c, "building", "Its pull request %s merged into %s without %s, and none of its work "
+                                "is on main" % (name, c.loop.branch, "; ".join(lacks)),
+                    "An independent agent re-proves %s and reviews its diff, writing its verdicts in its body "
+                    "(long-session/D3): it lacks %s" % (name, "; ".join(lacks)))
         if on_main is False:
             ob = self.open_or_branch(c)
             if ob is True:
@@ -1321,6 +1399,32 @@ class Derivation:
         holds = "; ".join(r[1] for _, r in results) or "it has no claims"
         return self.set(c, "done", "Every claim has a current HOLDS on %s: %s" % (env, holds),
                         None if c.shipped_note else "Record a Shipped note (on your yes)")
+
+    @staticmethod
+    def lacks_independent(c, pr):
+        """What a concern PR's body lacks of the independent verdicts long-session mode asks for (docs/method.md):
+        the latest `Independent C<n>:` line of every live claim says HOLDS, and the latest `Independent review:` line
+        says no blocking finding. [] when it lacks nothing."""
+        verdicts, review = {}, None
+        for line in (pr.get("body") or "").replace("\r\n", "\n").split("\n"):
+            m = INDEPENDENT_RE.match(line)
+            if m:
+                verdicts[m.group(1)] = m.group(2)
+                continue
+            m = INDEPENDENT_REVIEW_RE.match(line)
+            if m:
+                review = m.group(1)
+        lacks = []
+        for claim in c.live_claims():
+            verdict = verdicts.get(claim["id"])
+            if verdict != "HOLDS":
+                lacks.append("an independent HOLDS for %s%s" % (claim["id"], " (it says %s)" % verdict if verdict
+                                                                 else ""))
+        if review is None:
+            lacks.append("an independent review")
+        elif review.rstrip(".").lower() != NO_BLOCKING:
+            lacks.append("an independent review with no blocking finding (it says %s)" % review)
+        return lacks
 
     def building(self, c):
         open_prs = [p for p in c.prs if p["state"] == "open"]
@@ -1476,20 +1580,147 @@ class Derivation:
 
     def loop_doc(self, loop):
         owner, members = self.book.people(loop.id)
-        return {"id": loop.id, "title": loop.title, "path": loop.path, "state": loop.state, "reason": loop.reason,
-                "next": loop.next, "owner": owner, "members": members,
-                "goals": [{"id": g["id"], "text": g["text"], "struck": g["struck"],
-                           "evidence": [{k: line[k] for k in ("date", "verdict", "rung", "environment", "commit",
-                                                              "text")} for line in loop.evidence
-                                        if line["key"] == g["id"]],
-                           "current_holds": self.goal_holds(loop, g)} for g in loop.goals],
-                "concerns": [self.concern_doc(c) for c in loop.concerns]}
+        doc = {"id": loop.id, "title": loop.title, "path": loop.path, "state": loop.state, "reason": loop.reason,
+               "next": loop.next, "owner": owner, "members": members,
+               "goals": [{"id": g["id"], "text": g["text"], "struck": g["struck"],
+                          "evidence": [{k: line[k] for k in ("date", "verdict", "rung", "environment", "commit",
+                                                             "text")} for line in loop.evidence
+                                       if line["key"] == g["id"]],
+                          "current_holds": self.goal_holds(loop, g)} for g in loop.goals],
+               "concerns": [self.concern_doc(c) for c in loop.concerns]}
+        if loop.integration is not None:
+            doc["integration"] = loop.integration
+        return doc
+
+    # Long-session mode: what each loop branch is, and where it is served (long-session/D9, D10, D12, D16).
+
+    def read_loop_branches(self):
+        """Each long-session loop's integration (its branch, head, whether it is on main, the environments that run
+        it, and its gaps once on main), and the drift loop branches give: a loop branch served where no integration
+        run explains it (D9), and a loop on main by content whose branch is not (D12, D16)."""
+        self.branch_drift = []
+        heads = self.p.heads or {}
+        loop_heads = {name: sha.lower() for name, sha in sorted(heads.items()) if self.p.is_loop_branch(name) and sha}
+        runs = {}
+        for env in self.p.environments:
+            if env["name"] == "main" or not env["served"]:
+                continue
+            served = env["served"]
+            for name, sha in loop_heads.items():
+                if not (sha.startswith(served) or served.startswith(sha)) or sha.startswith(self.p.main):
+                    continue
+                loop = self.p.loop_branches.get(name)
+                staging = env["name"] == "staging" or env["name"].startswith("staging/")
+                if loop is not None and staging:
+                    runs.setdefault(loop.id, []).append(env["name"])
+                    continue
+                why = ("no loop in long-session mode owns it, so no integration run explains it" if loop is None else
+                       "and a loop branch goes to staging only, never to %s" % env["name"])
+                self.branch_drift.append({
+                    "where": "%s's served commit" % env["name"],
+                    "finding": "%s serves %s, the head of %s, %s (long-session/D9)" % (
+                        env["name"], served[:7], name, why),
+                    "checked": "LOOP.md §3's served-commit command for %s; git for-each-ref refs/remotes/origin"
+                               % env["name"]})
+        if len(runs) > 1:
+            self.branch_drift.append({
+                "where": "staging's served commits",
+                "finding": "staging serves more than one loop branch at once (%s), and only one may be there at a "
+                           "time (long-session/D9)" % ", ".join("loop/%s on %s" % (l, ", ".join(e)) for l, e in
+                                                                sorted(runs.items())),
+                "checked": "LOOP.md §3's served-commit commands; git for-each-ref refs/remotes/origin"})
+        for loop in self.p.loops:
+            if not loop.long_session:
+                continue
+            head = loop_heads.get(loop.branch)
+            on_main, squashed = self.loop_on_main(loop, head)
+            if squashed:
+                self.branch_drift.append({
+                    "where": "%s, %s" % (loop.path, loop.branch),
+                    "finding": "its concerns' work is on main, but the head of %s (%s) is not an ancestor of main, "
+                               "so it reached main by a squash or a rebase rather than a merge commit, and the commits "
+                               "staging proved are not on main (long-session/D12, D16)" % (loop.branch, head[:7]),
+                    "checked": "git merge-base --is-ancestor %s %s" % (head[:7], self.p.main[:7])})
+            loop.integration = {"branch": loop.branch, "head": head, "on_main": on_main,
+                                "runs": runs.get(loop.id, []), "gaps": self.gaps(loop) if on_main else []}
+
+    def loop_on_main(self, loop, head):
+        """(on_main, squashed): whether loop/<loop> is on main, True when it graduated (its merge into main is on main's
+        first-parent line, or its pull request into main or a concern's into it has its merge commit on main) and its
+        head, if it still exists, is an ancestor of main; and whether it is on main by content only (D16)."""
+        graduated = False
+        for commit in (self.p.facts.get("merges") or {}).get("commits") or []:
+            m = MERGE_SUBJECT_RE.match(commit.get("subject") or "")
+            if m and "/" in m.group(2) and m.group(2).split("/", 1)[1] == loop.branch:
+                graduated = True
+        entry = self.p.pr_facts.get(self.p.project) or {}
+        own = [p for p in entry.get("items") or [] if p["head"] == loop.branch and p["base"] == self.p.main_branch
+               and p["state"] == "merged"]
+        into = [p for c in loop.concerns for p in c.prs if p["base"] == loop.branch and p["state"] == "merged"]
+        if any(self.p.pr_on_main(p)[0] is True for p in own + into):
+            graduated = True
+        if head is None:
+            return (True if graduated else False), False
+        ancestor, _ = self.oracle.ask({"kind": "ancestor", "repository": self.p.project, "commit": head,
+                                       "of": self.p.main})
+        if ancestor is None:
+            return None, False
+        if ancestor:
+            return graduated, False
+        by_content = any(self.p.pr_on_main(p)[0] is True for p in own) or any(
+            self.work_on_main(c)[0] is True for c in loop.concerns
+            if any(p["base"] == loop.branch and p["state"] == "merged" for p in c.prs))
+        return False, by_content
+
+    def gaps(self, loop):
+        """Once loop/<loop> is on main, each claim the Integration section covers that has no staging HOLDS at a
+        commit on main, and each claim no check covers (long-session/D10)."""
+        covered = {}
+        for row in loop.integration_rows:
+            for loop_id, concern_id, claim in row["covers"]:
+                if loop_id in (None, loop.id):
+                    covered.setdefault((concern_id, claim), row["check"])
+        out = []
+        for c in loop.concerns:
+            for claim in c.live_claims():
+                ref = "%s/%s" % (c.ref, claim["id"])
+                check = covered.get((c.id, claim["id"]))
+                if check is None:
+                    out.append({"claim": ref, "covered_by": None, "why": "no check of the Integration section covers "
+                                "it, so it keeps its local rung until the owner accepts or closes the gap"})
+                    continue
+                why = self.staging_gap(c, claim)
+                if why:
+                    out.append({"claim": ref, "covered_by": check,
+                                "why": "the check \"%s\" covers it, and %s" % (check, why)})
+        return out
+
+    def staging_gap(self, c, claim):
+        """Why a covered claim has no staging HOLDS at a commit on main, or None when it has one."""
+        latest = {}
+        for line in c.lines(claim["id"]):
+            if line["environment"] == "staging" or line["environment"].startswith("staging/"):
+                latest[line["environment"]] = line
+        whys = []
+        for env, line in sorted(latest.items()):
+            if line["verdict"] != "HOLDS" or line["commit"] is None:
+                whys.append("its latest line on %s is %s" % (env, line["verdict"] if line["commit"] else
+                                                             "migrated without a commit (@?)"))
+                continue
+            value, error = self.oracle.ask({"kind": "ancestor", "repository": self.p.project, "commit": line["commit"],
+                                            "of": self.p.main})
+            if value is True:
+                return None
+            whys.append("its staging HOLDS cites %s, which %s" % (
+                line["commit"], "is not on main" if value is False else "may not be on main: %s" % error))
+        return "; ".join(whys) or "it has no staging HOLDS"
 
     def run(self):
         for c in self.p.concerns():
             self.derive_concern(c)
         for loop in self.p.loops:
             self.derive_loop(loop)
+        self.read_loop_branches()
         doc = {
             "schema_version": SCHEMA_VERSION,
             "project": self.p.project,
@@ -1698,8 +1929,8 @@ class Derivation:
     def leads_by_itself(self, c):
         """Whether c needs no queue item to move: an open PR holds it, or it is unknown on a fact the next read may
         find, rather than one only a person can read (command-center/D76, D77)."""
-        if c.state in ("done", "parked", "building"):
-            return True
+        if c.state in ("done", "parked", "building", "integrated"):
+            return True  # an integrated concern moves with its loop branch (long-session/D8 to D12)
         return c.state == "unknown" and not any("LOOP.md §3" in m for m in c.missing)
 
     def stuck(self, queue, agents):
@@ -1818,9 +2049,18 @@ class Derivation:
                                 "finding": "%s and %s both touch %s, neither is merged, and neither needs the other"
                                            % (a.ref, b.ref, ", ".join(shared)),
                                 "checked": "touches and needs in both contracts"})
+        out += getattr(self, "branch_drift", [])
         for c in self.p.concerns():
             if c.loop.state == "parked" or c.state == "parked":
                 continue
+            if c.unverified:
+                pr, lacks = c.unverified
+                out.append({"where": "%s#%d, linked to %s" % (pr["repository"], pr["number"], c.ref),
+                            "finding": "merged into %s without %s, so it is not integrated: an agent merges a "
+                                       "concern into its loop branch only after an independent proof and review "
+                                       "(long-session/D3)" % (c.loop.branch, "; ".join(lacks)),
+                            "checked": "gh pr view %d --repo %s --json baseRefName,body" % (pr["number"],
+                                                                                           pr["repository"])})
             built = self.built(c) is True
             for pr in c.prs:
                 if pr["state"] == "closed" or not pr["files"]:
@@ -1855,8 +2095,8 @@ class Derivation:
                     kind = self.p.resolve_need(c, need)
                     if kind[0] == "concern":
                         other = self.p.by_ref[kind[1]]
-                        if other.state is not None and self.need_met(other)["met"] is False:
-                            behind.append("%s %s" % (other.ref, self.need_met(other)["detail"]))
+                        if other.state is not None and self.need_met(other, c)["met"] is False:
+                            behind.append("%s %s" % (other.ref, self.need_met(other, c)["detail"]))
                 if behind:
                     out.append({"where": "%s, needs" % c.path,
                                 "finding": "%s is being built ahead of what it needs, which is not met: %s" % (
@@ -2252,8 +2492,11 @@ def table(rows, widths=None):
 
 
 def header(doc, loop):
-    envs = ["%s serves %s" % (env["name"], env["served"][:7]) for env in doc["environments"]
-            if env["name"] != "main" and env["served"]]
+    running = {env: l["integration"]["branch"] for l in doc["loops"] if l.get("integration")
+               for env in l["integration"]["runs"]}
+    envs = ["%s serves %s%s" % (env["name"], env["served"][:7], " (%s)" % running[env["name"]]
+                                if env["name"] in running else "")
+            for env in doc["environments"] if env["name"] != "main" and env["served"]]
     unknown = [env["name"] for env in doc["environments"] if env["name"] != "main" and not env["served"]]
     if unknown:
         envs.append("unknown: %s" % ", ".join(unknown))
@@ -2266,6 +2509,18 @@ def header(doc, loop):
 
 def loop_board(doc, loop):
     lines = [header(doc, loop), "%s: %s" % (loop["state"], loop["reason"])]
+    integration = loop.get("integration")
+    if integration:
+        where = {True: "on main", False: "not on main", None: "whether it is on main cannot be read"}[
+            integration["on_main"]]
+        line = "%s %s: %s" % (integration["branch"], "@%s" % integration["head"][:7] if integration["head"] else
+                              "(no such branch)", where)
+        if integration["runs"]:
+            line += "; %s serves it, the loop's integration run" % " and ".join(integration["runs"])
+        lines.append(line)
+        if integration["gaps"]:
+            lines.append("Gaps (%d), for the owner to accept or close" % len(integration["gaps"]))
+            lines += ["  %s: %s" % (g["claim"], g["why"]) for g in integration["gaps"]]
     if loop["concerns"]:
         lines.append("")
         rows = [("concern", "state", "evidence", "next")]

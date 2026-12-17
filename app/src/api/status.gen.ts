@@ -72,6 +72,7 @@ export type ConcernState =
   | 'open'
   | 'blocked'
   | 'ready'
+  | 'integrated'
   | 'building'
   | 'merged'
   | 'shipped'
@@ -145,6 +146,13 @@ export type Session1 =
        */
       reasons?: [unknown, ...unknown[]];
     };
+/**
+ * A concern's claim, written <loop>/<concern>/C<n>.
+ *
+ * This interface was referenced by `LoopStatus`'s JSON-Schema
+ * via the `definition` "claim_ref".
+ */
+export type ClaimRef = string;
 /**
  * Something that needs a person. detail's shape follows kind.
  *
@@ -236,13 +244,6 @@ export type QueueItem1 =
       kind?: 'refused_pr';
       detail?: RefusedPrDetail;
     };
-/**
- * A concern's claim, written <loop>/<concern>/C<n>.
- *
- * This interface was referenced by `LoopStatus`'s JSON-Schema
- * via the `definition` "claim_ref".
- */
-export type ClaimRef = string;
 
 /**
  * What is true right now for every loop and concern of one project, as loop-status derives it from facts: the board, the queue of what needs a person, and what agents can start now. The loop-status script writes it with --json, and every reader of a project's status reads exactly this. schema_version is the version of this file; raise it whenever a change would make a reader of the previous version misread a document, and update every fixture and reader in the same change.
@@ -331,6 +332,7 @@ export interface Loop {
   goals: Claim[];
   concerns: Concern[];
   session?: Session;
+  integration?: Integration;
 }
 /**
  * A claim (C#) or a goal (G#), with every evidence line about it.
@@ -494,6 +496,49 @@ export interface ParkedConcern {
    * The gate's holder by GitHub login, or the loop's owner when the gate names no holder.
    */
   holder: string;
+}
+/**
+ * A loop in long-session mode, read from its branch (long-session/D9, D10, D12): the branch loop/<loop> and its head, whether it is on main, the environments that serve its head as the loop's integration run, and, once it is on main, its named gaps. Absent for a loop that is not in the mode.
+ *
+ * This interface was referenced by `LoopStatus`'s JSON-Schema
+ * via the `definition` "integration".
+ */
+export interface Integration {
+  /**
+   * The loop's branch, loop/<loop>.
+   */
+  branch: string;
+  /**
+   * The branch's head; null when the branch does not exist, or branches could not be read.
+   */
+  head: string | null;
+  /**
+   * Whether the branch reached main through a merge commit: it graduated, and its head, if it still exists, is an ancestor of main; null when that cannot be read.
+   */
+  on_main: boolean | null;
+  /**
+   * The staging rows of LOOP.md §3 that serve the branch's head: the loop's integration run. A loop branch served anywhere else is drift.
+   */
+  runs: Text[];
+  /**
+   * Once the branch is on main: each claim the Integration section covers that has no staging HOLDS at a commit on main, and each claim no check covers, for the owner to accept or close. Empty before then.
+   */
+  gaps: Gap[];
+}
+/**
+ * This interface was referenced by `LoopStatus`'s JSON-Schema
+ * via the `definition` "gap".
+ */
+export interface Gap {
+  claim: ClaimRef;
+  /**
+   * The Integration check that covers the claim, or null when none does.
+   */
+  covered_by: string | null;
+  /**
+   * Why it is a gap, in one line.
+   */
+  why: string;
 }
 /**
  * An open question (Q#). Its options, its recommendation and its default are kept apart: the recommendation is the answer the file recommends, and the default is what happens if nobody answers. A question written before options were recorded has no options and no recommendation, and shows only the question, what it blocks and its default.

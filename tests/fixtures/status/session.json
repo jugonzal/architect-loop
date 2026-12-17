@@ -19,6 +19,27 @@
       "goals": [],
       "concerns": [
         {
+          "id": "reader",
+          "title": "A spreadsheet file is opened whatever its encoding",
+          "path": "docs/loops/imports/reader.md",
+          "contract": {"needs": [], "touches": ["src/reader.py"], "effects": [], "ships_to": "main", "prs": [], "parked": null},
+          "claims": [
+            {"id": "C1", "text": "A sheet saved as UTF-16 opens like one saved as UTF-8. Prove: the reader's tests, in CI on main.", "struck": false, "evidence": [], "current_holds": false}
+          ],
+          "state": "integrated",
+          "reason": "Its pull request #20 merged into loop/imports with an independent HOLDS for C1 and an independent review with no blocking finding, and none of its work is on main",
+          "next": "Nothing until loop/imports reaches main: its Integration suite passes on staging, then the owner merges it with a merge commit (long-session/D8, D11, D12)",
+          "inputs": {
+            "main": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b",
+            "served": {"environment": "main", "commit": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b", "error": null, "serves": false},
+            "prs": [
+              {"repository": "example/long-sessions", "number": 20, "url": "https://github.com/example/long-sessions/pull/20", "title": "Open a sheet whatever its encoding", "head": "imports/reader", "base": "loop/imports", "state": "merged", "draft": false, "merge_commit": "7c2e9a41b5d8f0e3a6c1b4d7e0f3a6c9b2e5d8f1", "on_main": false, "checks": "success"}
+            ],
+            "commits": [],
+            "branch": {"name": "imports/reader", "exists": false}
+          }
+        },
+        {
           "id": "parser",
           "title": "A spreadsheet's rows are read into records",
           "path": "docs/loops/imports/parser.md",
@@ -61,7 +82,8 @@
         "parked": [
           {"concern": "imports/storage", "gate": "migration", "holder": "ana"}
         ]
-      }
+      },
+      "integration": {"branch": "loop/imports", "head": "7c2e9a41b5d8f0e3a6c1b4d7e0f3a6c9b2e5d8f1", "on_main": false, "runs": [], "gaps": []}
     },
     {
       "id": "exports",
@@ -98,10 +120,62 @@
         "reasons": ["exports/Q2 is unanswered: one sheet per export, or one per table?"],
         "parked": []
       }
+    },
+    {
+      "id": "archive",
+      "title": "Old reports move to cold storage",
+      "path": "docs/loops/archive/README.md",
+      "state": "active",
+      "reason": "0 of its 1 concerns are done",
+      "next": null,
+      "owner": "ana",
+      "members": [],
+      "goals": [],
+      "concerns": [
+        {
+          "id": "mover",
+          "title": "A report older than a year moves to cold storage",
+          "path": "docs/loops/archive/mover.md",
+          "contract": {"needs": [], "touches": ["src/mover.py"], "effects": [], "ships_to": "main", "prs": [], "parked": null},
+          "claims": [
+            {"id": "C1", "text": "A report a year old moves overnight. Prove: 3 old reports, on staging.", "struck": false, "evidence": [], "current_holds": false},
+            {"id": "C2", "text": "A moved report still opens. Prove: one moved report, on staging.", "struck": false, "evidence": [], "current_holds": false}
+          ],
+          "state": "shipped",
+          "reason": "Main serves its work, and C1 has no evidence; C2 has no evidence",
+          "next": "/loop-prove archive/mover main",
+          "inputs": {
+            "main": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b",
+            "served": {"environment": "main", "commit": "3b9f2c1d7e8a4f5b6c0d1e2f3a4b5c6d7e8f9a0b", "error": null, "serves": true},
+            "prs": [
+              {"repository": "example/long-sessions", "number": 30, "url": "https://github.com/example/long-sessions/pull/30", "title": "Move old reports to cold storage", "head": "archive/mover", "base": "loop/archive", "state": "merged", "draft": false, "merge_commit": "2d4f6a8c0e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f", "on_main": true, "checks": "success"}
+            ],
+            "commits": [],
+            "branch": {"name": "archive/mover", "exists": false}
+          }
+        }
+      ],
+      "session": {
+        "verdict": "continue",
+        "reasons": [],
+        "parked": []
+      },
+      "integration": {
+        "branch": "loop/archive",
+        "head": null,
+        "on_main": true,
+        "runs": [],
+        "gaps": [
+          {"claim": "archive/mover/C1", "covered_by": "Old reports moved on staging still open", "why": "the check \"Old reports moved on staging still open\" covers it, and it has no staging HOLDS"},
+          {"claim": "archive/mover/C2", "covered_by": null, "why": "no check of the Integration section covers it, so it keeps its local rung until the owner accepts or closes the gap"}
+        ]
+      }
     }
   ],
   "queue": [],
-  "agents_can_start": [],
+  "agents_can_start": [
+    {"concern": "archive/mover", "action": "prove", "command": "/loop-prove archive/mover main"}
+  ],
   "drift": [],
   "missing": []
 }

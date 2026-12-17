@@ -67,7 +67,8 @@ If the script cannot run, gather the same facts with the commands below and appl
 
 2. **Read every loop.** Each folder in `docs/loops/` is a loop: `README.md` plus one file per concern. Parse
    each README's front matter (`owner:`, the loop's one owner, and `members:`, the others who see its items, each
-   a GitHub login; `parked`), each concern's front matter (`needs`, `touches`, `effects`, `ships-to`, `prs`,
+   a GitHub login; `parked`; `mode: long-session`, which gives the loop the branch `loop/<loop>` and an
+   Integration section), each concern's front matter (`needs`, `touches`, `effects`, `ships-to`, `prs`,
    `parked`), its claims (`C#` under Done when), its decisions and questions, and its evidence lines. Questions
    are read by [scripts/questions.py](scripts/questions.py), with their options, recommendation and default. A
    `ships-to` names a row of `LOOP.md` §3, such as `main`, `staging` or `production/<service>`, and is looked up
@@ -78,7 +79,10 @@ If the script cannot run, gather the same facts with the commands below and appl
    anything listed in `prs`. A PR or commit that changes only files under `docs/loops/` is never work, even when it
    names the concern: evidence lines, a Shipped note or a design describe the work, and are not part of it. For a
    merged PR, the commit that counts is its merge commit (`mergeCommit`), and a PR counts as merged only if that
-   commit is on main (`git merge-base --is-ancestor <sha> origin/<main>`). GitHub's "merged" is not enough: a stacked PR can merge into another branch, where nothing deploys. A PR merged in
+   commit is on main (`git merge-base --is-ancestor <sha> origin/<main>`). GitHub's "merged" is not enough: a stacked PR can merge into another branch, where nothing deploys.
+   The branch `loop/<loop>` of a loop in long-session mode, its pull request into main and its merge commit there
+   belong to the loop and are never a concern's work, even where `loop/<loop>` reads as `<loop>/<concern>` (in a
+   loop named `loop`). A PR merged in
    another repository counts as merged when its merge commit is on that repository's main (the compare API says
    `ahead` or `identical`), and for `ships-to: main`, that main serves it.
 
@@ -96,7 +100,8 @@ If the script cannot run, gather the same facts with the commands below and appl
    | open | A question that blocks a claim is unanswered, or a decision in `needs` has been superseded; or nothing is built yet and the contract lacks Done when, `touches` or `ships-to` | `/loop-design`. The owner answers |
    | blocked | Nothing is built yet, and a concern in `needs` is not met | `/loop-prove` on that concern, on the lowest of its own rows that serves it; when none does, or its work is not on main, that concern's next step |
    | ready | Nothing is built yet: no linked PR, no `<loop>/<concern>` branch, no commit with its trailer | `/loop-build <loop>/<concern>` |
-   | building | A linked PR is open, or the branch exists, and none of its work is on main | The PR's next step: build, review, or the owner merges once the proof in its body holds and CI is green |
+   | integrated | Its loop has `mode: long-session`, a linked PR merged into `loop/<loop>` carries in its body an independent HOLDS for every claim and `Independent review: no blocking finding` (`docs/method.md`, Long-session mode), and none of its work is on main | Nothing until `loop/<loop>` reaches main: its Integration suite passes on staging, then the owner merges it with a merge commit |
+   | building | A linked PR is open, or the branch exists, and none of its work is on main. In a long-session loop, also a PR merged into `loop/<loop>` without every independent verdict (drift too) | The PR's next step: build, review, or the owner merges once the proof in its body holds and CI is green |
    | merged | Its work is on main, and its `ships-to` environment does not serve it yet | Prove on any of its own rows below `ships-to` that serves it, then `/loop-ship <env>` |
    | shipped | `ships-to` serves its work, and some claim has no current HOLDS there | `/loop-prove <loop>/<concern> <env>` |
    | stale | Every claim had a current HOLDS there, but code under `touches` or a decision in `needs` has changed since | `/loop-prove` again |
@@ -121,7 +126,8 @@ If the script cannot run, gather the same facts with the commands below and appl
      merge per deploy, and those merges change nothing of their own.
      A claim whose Prove ends in CI, or CI on main (however `main` is written), holds at rung 5 when CI is green
      on the main branch's head, with no line needed.
-   - **Met, for a concern in `needs`:** it is done, or its work is on main and each of its claims holds on some
+   - **Met, for a concern in `needs`:** it is done; or it is integrated and in the same long-session loop as the
+     concern that needs it (long-session/D4); or its work is on main and each of its claims holds on some
      environment of `LOOP.md` §3: its latest line there is HOLDS, its commit is on main, and
      `git log --no-merges --format=%h <proof>..<main> -- <touches>` prints nothing. A claim whose Prove names CI
      holds this way while CI is green on the main branch's head. A contradicted need is never met. This is decided from
@@ -131,7 +137,15 @@ If the script cannot run, gather the same facts with the commands below and appl
      with or without a commit: a contradiction is a reason to stop, wherever it was seen. A claim with only
      UNPROVEN lines is not proven.
    - **Unknown is a state too.** If a fact cannot be read (the environment is unreachable, `gh` is not
-     authenticated), show `unknown`, name the missing fact, and never fill the gap from a document.
+     authenticated), show `unknown`, name the missing fact, and never fill the gap from a document. In a
+     long-session loop, without pull requests a concern whose work is not on main is `unknown`: integrated and
+     building cannot be told apart from git alone.
+   - **A loop branch** (long-session mode) is read from git and the served commits, for each loop with the mode:
+     its head; whether it is **on main** (it graduated: its merge into main is on main's first-parent line, or its
+     PR into main or a concern PR into it has its merge commit on main; and its head, if it still exists, is an
+     ancestor of main); and its **integration run**, each staging row of `LOOP.md` §3 that serves its head. Once
+     it is on main, each claim its Integration section covers that has no staging HOLDS at a commit on main, and
+     each claim no check covers, is a named **gap** for the owner to accept or close (long-session/D10).
    - **Code reading is the weakest rung.** If `touches` changed but no evidence covers the change, read the code
      and report what you infer at rung 6 ("C1 may already hold; prove it"). Never count an inference as a HOLDS.
 
@@ -201,7 +215,7 @@ If the script cannot run, gather the same facts with the commands below and appl
    whose unproven claims all wait on a person is left out: its queue item carries the command. Several of these can
    run at once, one agent and one worktree each.
 
-8. **Look for drift**, cheaply. The script flags the six checks in the middle of this list, and evidence lines and
+8. **Look for drift**, cheaply. The script flags the seven checks in the middle of this list, and evidence lines and
    questions it cannot read; the first and the last need reading, so do those yourself. Flag:
    - "Where we are" text in a loop or concern that the code under its `touches` now contradicts;
    - two concerns that are both not yet merged (open, blocked, ready or building), in this loop or across active
@@ -215,12 +229,20 @@ If the script cannot run, gather the same facts with the commands below and appl
      key it defines twice, or an effect or an open question naming a key it does not define; a question naming
      more than one key; an `owner:` or `members:` entry that is not a GitHub login; and loops whose items wait on
      no one, because they have no `owner:` and `LOOP.md` §1 gives the owner no login;
+   - a loop branch no integration run explains: the head of a `loop/*` branch that no long-session loop owns
+     served anywhere, a loop branch served on any row but staging, or two loop branches on staging at once
+     (long-session/D9); a loop whose concerns' work is on main while the head of `loop/<loop>` is not an ancestor
+     of main, which means a squash or a rebase (long-session/D12, D16); and a concern PR merged into `loop/<loop>`
+     without every independent verdict (long-session/D3);
    - memory facts and runbooks that cite a file changed since their `verified` or `Last run` date.
 
 9. **Report**, leading with the board:
 
    ```text
-   <loop> · <n> concerns · main <sha> · <env> serves <sha> · … · <date time>
+   <loop> · <n> concerns · main <sha> · <env> serves <sha> (loop/<loop>, when it runs a loop branch) · … · <date time>
+   loop/<loop> @<sha>: not on main; staging serves it, the loop's integration run     (long-session mode only)
+   Gaps (n), for the owner to accept or close                                       (once loop/<loop> is on main)
+     <loop>/<concern>/C<n>: <why>
 
    concern        state         evidence                                       next
    job-contract   done          C1 HOLDS rung 5, CI on main @7a1e0c2           —

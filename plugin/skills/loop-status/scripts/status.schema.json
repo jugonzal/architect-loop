@@ -75,7 +75,7 @@
     },
     "concern_state": {
       "description": "A concern's state: exactly the rows of the derivation table in loop-status SKILL.md, in its order, plus unknown when a fact the state depends on cannot be read. Finer detail ('in review', 'proving') belongs in the reason, never in the state.",
-      "enum": ["parked", "contradicted", "open", "blocked", "ready", "building", "merged", "shipped", "stale", "done", "unknown"]
+      "enum": ["parked", "contradicted", "open", "blocked", "ready", "integrated", "building", "merged", "shipped", "stale", "done", "unknown"]
     },
     "loop_state": {
       "description": "A loop's state, as step 5 of loop-status SKILL.md derives it, plus unknown when a fact it depends on cannot be read.",
@@ -138,7 +138,31 @@
         "members": {"description": "The loop's members, from its front matter.", "type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
         "goals": {"description": "The loop's goals (G#).", "type": "array", "items": {"$ref": "#/$defs/claim"}},
         "concerns": {"type": "array", "items": {"$ref": "#/$defs/concern"}},
-        "session": {"$ref": "#/$defs/session"}
+        "session": {"$ref": "#/$defs/session"},
+        "integration": {"$ref": "#/$defs/integration"}
+      }
+    },
+    "integration": {
+      "description": "A loop in long-session mode, read from its branch (long-session/D9, D10, D12): the branch loop/<loop> and its head, whether it is on main, the environments that serve its head as the loop's integration run, and, once it is on main, its named gaps. Absent for a loop that is not in the mode.",
+      "type": "object",
+      "required": ["branch", "head", "on_main", "runs", "gaps"],
+      "additionalProperties": false,
+      "properties": {
+        "branch": {"description": "The loop's branch, loop/<loop>.", "type": "string", "pattern": "^loop/[A-Za-z0-9][A-Za-z0-9._-]*$"},
+        "head": {"description": "The branch's head; null when the branch does not exist, or branches could not be read.", "type": ["string", "null"], "pattern": "^[0-9a-f]{7,40}$"},
+        "on_main": {"description": "Whether the branch reached main through a merge commit: it graduated, and its head, if it still exists, is an ancestor of main; null when that cannot be read.", "type": ["boolean", "null"]},
+        "runs": {"description": "The staging rows of LOOP.md §3 that serve the branch's head: the loop's integration run. A loop branch served anywhere else is drift.", "type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+        "gaps": {"description": "Once the branch is on main: each claim the Integration section covers that has no staging HOLDS at a commit on main, and each claim no check covers, for the owner to accept or close. Empty before then.", "type": "array", "items": {"$ref": "#/$defs/gap"}}
+      }
+    },
+    "gap": {
+      "type": "object",
+      "required": ["claim", "covered_by", "why"],
+      "additionalProperties": false,
+      "properties": {
+        "claim": {"$ref": "#/$defs/claim_ref"},
+        "covered_by": {"description": "The Integration check that covers the claim, or null when none does.", "type": ["string", "null"], "minLength": 1},
+        "why": {"description": "Why it is a gap, in one line.", "$ref": "#/$defs/text"}
       }
     },
     "session": {

@@ -37,6 +37,17 @@ command-center/needs-proven:
   own rows serves the need, the blocked concern's next step is the need's own, and no agent is sent to prove it
   (D2). SkillTest checks that the table defines a concern's own rows.
 
+long-session/status-reads-loop-branch (LongSessionTest, and the world's imports loop):
+- C1: in a loop with `mode: long-session`, a concern whose PR merged into `loop/<loop>` with an independent HOLDS for
+  every claim and no blocking finding, and none of whose work is on main, is integrated, and a need on it in the same
+  loop is met (long-session/D4). One merged without the verdicts, one only on its own branch, and the same facts in a
+  loop without the mode derive as before; the loop branch and its graduation merge are never a concern's work. The
+  world gathers `loop/imports` from a real origin and #15's base from the fake gh, and supplies the same facts.
+- C2: staging serving the head of `loop/<loop>` is that loop's integration run; another loop branch served, a loop
+  branch beyond staging, and two on staging at once are findings (D9); a commit on no branch is neither.
+- C3: once on main, a covered claim without a staging HOLDS at a commit on main and an uncovered claim are named gaps
+  (D10), and a squash-merged loop branch is drift (D12, D16).
+
 Nothing here touches a network or a real account: git runs on temporary repositories, gh is
 tests/fixtures/loop_status/fake_gh.py placed first on PATH, and the served-commit commands read local files.
 
@@ -564,6 +575,16 @@ class WorldTest(unittest.TestCase):
                       feeds["reason"])
         self.assertEqual(feeds["next"], "/loop-prove reports/metrics staging")
 
+    def test_a_long_session_loop_reads_its_branch(self):
+        # long-session/status-reads-loop-branch C1, through gathered and supplied facts alike: the branch loop/imports
+        # comes from git for-each-ref, and #15's base from the forge.
+        integration = loop_of(self.doc, "imports")["integration"]
+        self.assertEqual(integration, {"branch": "loop/imports", "head": self.world.sha("parser-merge"),
+                                       "on_main": False, "runs": [], "gaps": []})
+        self.assertIn("#15 merged into loop/imports with an independent HOLDS for C1",
+                      concern(self.doc, "imports/parser")["reason"])
+        self.assertIn("imports/parser, which it needs, is integrated", concern(self.doc, "imports/storage")["reason"])
+
     # C3.
 
     def test_supplied_facts_give_the_same_document(self):
@@ -643,7 +664,7 @@ class WorldTest(unittest.TestCase):
         self.assertRegex(text, r"(?m)^scheduler +merged +.+ +/loop-ship production$")
         self.assertIn("Needs you (10), most unblocking first", text)
         self.assertIn("· waits on ben (gate: secrets)", text)
-        self.assertIn("Agents can start now (6)", text)
+        self.assertIn("Agents can start now (7)", text)
         self.assertIn("Record (2), on your yes", text)
         self.assertIn("search · backlog", text)
         one = ls.board(self.doc, "reports/scheduler")
@@ -1653,7 +1674,7 @@ def leads_to_no_one(doc):
     covered |= {a["concern"] for a in doc["agents_can_start"]}
     found = {"%s/%s" % (l["id"], c["id"]): c for l in doc["loops"] if l["state"] != "parked" for c in l["concerns"]}
     for ref, c in found.items():
-        if c["state"] in ("done", "parked", "building") or (
+        if c["state"] in ("done", "parked", "building", "integrated") or (
                 c["state"] == "unknown" and not owner_only(c["inputs"].get("missing", []))):
             covered.add(ref)
     changed = True
@@ -1822,3 +1843,344 @@ class OwnerQueueTest(unittest.TestCase):
         self.assertTrue(all(i["waits_on"] == "ana" for i in doc["queue"]))
         self.assertEqual(doc["agents_can_start"], [])
         self.assertEqual(leads_to_no_one(doc), [])
+
+
+# --- long-session/status-reads-loop-branch: a long-session loop's state, from its loop branch ---------------------
+
+def independent_body(ref, claims=("C1",), review="no blocking finding", verdict="HOLDS"):
+    """A concern PR's body as long-session mode writes it (docs/method.md, Long-session mode): the build's proof, then
+    one independent verdict line per claim and one for the review."""
+    lines = ["## What this changes", "", "It parses.", "", "## How it was proven before the merge", ""]
+    lines += ["- [x] %s: HOLDS (rung 5, local, @abc1234): the unit tests" % c for c in claims]
+    lines += [""] + ["Independent %s: %s (rung 3, local, @abc1234) · reran the smoke script" % (c, verdict)
+                     for c in claims]
+    lines += ["Independent review: %s" % review, "", "Concern: %s" % ref, ""]
+    return "\n".join(lines)
+
+
+def drift_of(doc):
+    """The drift beyond what a Mini's LOOP.md always gives (§2 names no keys, §1 names no login)."""
+    return [d for d in doc["drift"] if not d["where"].startswith("LOOP.md")]
+
+
+INTEGRATION_SECTION = """
+## Integration
+
+| Check | Covers | Prove | Approved by |
+| --- | --- | --- | --- |
+| A file imported on staging is stored unchanged | `parser/C1`, `parser/C2` | `sh scripts/roundtrip.sh`, on staging | D7 |
+"""
+
+
+class LongSessionTest(unittest.TestCase):
+    """long-session/status-reads-loop-branch:
+    - C1: in a loop with `mode: long-session`, a concern whose PR merged into `loop/<loop>` with an independent HOLDS
+      for every claim and no blocking finding, and none of whose work is on main, is integrated; a need on it in the
+      same loop is met (long-session/D4), and one from another loop is not. One merged without the independent
+      verdicts, one only on its own branch, and the same facts in a loop without the mode derive as before. The
+      branch `loop/<loop>` and its graduation merge are never a concern's work.
+    - C2: staging serving the head of `loop/<loop>` is that loop's integration run, not drift; a loop branch no
+      long-session loop owns, or a loop branch on another environment than staging, is a finding (D9).
+    - C3: once `loop/<loop>` is on main, each claim the Integration section covers without a staging HOLDS, and each
+      claim no check covers, is a named gap (D10); a loop whose concerns' work is on main but whose branch head is not
+      an ancestor of main is drift (D12, D16)."""
+
+    def setUp(self):
+        self.work = {}
+
+    def mini(self, mode=True, loop="imports"):
+        m = Mini()
+        m.loop(loop, front="mode: long-session" if mode else "")
+        m.branches["loop/%s" % loop] = m.main
+        m.concern("%s/parser" % loop, concern_md(touches="[src/parser/]", claims=[
+            "- **C1** A sheet parses. Prove: 3 sheets, on staging.",
+            "- **C2** A bad sheet is refused. Prove: 1 bad sheet, on staging."]))
+        m.concern("%s/storage" % loop, concern_md(needs="[parser]", touches="[src/storage/]"))
+        return m
+
+    def integrate(self, m, ref, number, body=None, files=("src/parser/a.py",)):
+        """A concern PR merged into its loop's branch, as GitHub merges one: a work commit with the Concern trailer and
+        a merge commit, which becomes the loop branch's head."""
+        branch = "loop/%s" % ref.split("/")[0]
+        base = m.branches[branch]
+        work = m.add("%s-%d-work" % (ref, number), [base], list(files), "Parse a sheet\n\nConcern: %s" % ref)
+        merge = m.add("%s-%d-merge" % (ref, number), [base, work], [],
+                      "Merge pull request #%d from example/%s" % (number, ref))
+        m.branches[branch] = merge
+        m.pr(ref, number, "MERGED", merge_sha=merge, base=branch,
+             body=independent_body(ref, ("C1", "C2")) if body is None else body, files=files)
+        self.work[ref] = work
+        return merge
+
+    def graduate(self, m, loop="imports", number=40, squash=False):
+        """The owner merges loop/<loop> into main: with a merge commit, or (against D12) squashed."""
+        branch = "loop/%s" % loop
+        head = m.branches[branch]
+        subject = "Merge pull request #%d from example/%s" % (number, branch)
+        if squash:
+            m.main = m.add("%s-squash" % branch, [m.main], ["src/parser/a.py"], "Import sheets (#%d)" % number)
+            m.merges.insert(0, {"sha": m.main, "subject": "Import sheets (#%d)" % number})
+            m.trailers.insert(0, {"sha": m.main, "concerns": ["%s/parser" % loop]})
+        else:
+            m.main = m.add("%s-merge" % branch, [m.main, head], [], subject)
+            m.merges.insert(0, {"sha": m.main, "subject": subject})
+            for ref, work in sorted(self.work.items()):
+                m.trailers.insert(0, {"sha": work, "concerns": [ref]})
+        m.pr(branch, number, "MERGED", merge_sha=m.main, body="The imports loop.\n")
+        return m.main
+
+    def doc(self, m):
+        return m.derive(self)
+
+    # C1
+
+    def test_a_concern_merged_into_the_loop_branch_with_an_independent_holds_is_integrated(self):
+        m = self.mini()
+        self.integrate(m, "imports/parser", 15)
+        doc = self.doc(m)
+        parser, storage = concern(doc, "imports/parser"), concern(doc, "imports/storage")
+        self.assertEqual(parser["state"], "integrated")
+        self.assertIn("#15 merged into loop/imports with an independent HOLDS for C1, C2", parser["reason"])
+        self.assertIn("loop/imports", parser["next"])
+        self.assertEqual(storage["state"], "ready", "a need in the same long-session loop is met once integrated")
+        self.assertIn("imports/parser, which it needs, is integrated", storage["reason"])
+        self.assertEqual(doc["agents_can_start"], [
+            {"concern": "imports/storage", "action": "build", "command": "/loop-build imports/storage"}])
+        self.assertEqual(leads_to_no_one(doc), [])
+        self.assertEqual(drift_of(doc), [])
+        self.assertRegex(ls.board(doc, "imports"), r"(?m)^parser +integrated ")
+
+    def test_its_own_branch_still_existing_does_not_hide_it(self):
+        m = self.mini()
+        self.integrate(m, "imports/parser", 15)
+        m.branches["imports/parser"] = self.work["imports/parser"]
+        self.assertEqual(concern(self.doc(m), "imports/parser")["state"], "integrated")
+
+    def test_without_every_independent_verdict_it_is_not_integrated(self):
+        ref = "imports/parser"
+        cases = {
+            "no independent lines": "Parses.\n\n## How it was proven before the merge\n\n- [x] C1: HOLDS\n\n"
+                                    "Concern: %s\n" % ref,
+            "one claim without": independent_body(ref, ("C1",)),
+            "a blocking finding": independent_body(ref, ("C1", "C2"), review="blocking: it drops the last row"),
+            "no review line": independent_body(ref, ("C1", "C2")).replace(
+                "Independent review: no blocking finding\n", ""),
+            "a CONTRADICTS": independent_body(ref, ("C1", "C2"), verdict="CONTRADICTS"),
+        }
+        for case, body in cases.items():
+            with self.subTest(case=case):
+                m = self.mini()
+                self.integrate(m, ref, 15, body=body)
+                doc = self.doc(m)
+                parser = concern(doc, ref)
+                self.assertEqual(parser["state"], "building")
+                self.assertIn("independent", parser["next"].lower())
+                self.assertEqual(concern(doc, "imports/storage")["state"], "blocked")
+                self.assertTrue(any("loop/imports without" in d["finding"] for d in doc["drift"]), doc["drift"])
+
+    def test_a_concern_only_on_its_own_branch_is_building_and_blocks_what_needs_it(self):
+        m = self.mini()
+        m.pr("imports/parser", 15, "OPEN", base="loop/imports", body=independent_body("imports/parser", ("C1", "C2")))
+        doc = self.doc(m)
+        self.assertEqual(concern(doc, "imports/parser")["state"], "building")
+        self.assertEqual(concern(doc, "imports/storage")["state"], "blocked")
+
+    def test_a_need_from_another_loop_is_not_met_by_integrated(self):
+        m = self.mini()
+        self.integrate(m, "imports/parser", 15)
+        m.concern("exports/writer", concern_md(needs="[imports/parser]", touches="[src/writer/]"))
+        writer = concern(self.doc(m), "exports/writer")
+        self.assertEqual(writer["state"], "blocked")
+        self.assertIn("imports/parser, which it needs, is integrated, and its work is not on main", writer["reason"])
+
+    def test_a_loop_without_the_mode_derives_as_before(self):
+        m = self.mini(mode=False)
+        self.integrate(m, "imports/parser", 15)
+        doc = self.doc(m)
+        parser = concern(doc, "imports/parser")
+        self.assertEqual(parser["state"], "unknown")
+        self.assertIn("No row of the table matches", parser["reason"])
+        self.assertEqual(concern(doc, "imports/storage")["state"], "blocked")
+        self.assertNotIn("integration", loop_of(doc, "imports"))
+        self.assertEqual(drift_of(doc), [])
+
+    def test_without_pull_requests_integrated_and_building_cannot_be_told_apart(self):
+        m = self.mini()
+        self.integrate(m, "imports/parser", 15)
+        m.branches["imports/parser"] = self.work["imports/parser"]
+        m.pr_error[PROJECT] = "gh: not authenticated"
+        parser = concern(self.doc(m), "imports/parser")
+        self.assertEqual(parser["state"], "unknown")
+        self.assertTrue(any("pull requests" in f for f in parser["inputs"]["missing"]), parser["inputs"])
+
+    def test_the_loop_branch_and_its_graduation_merge_are_never_a_concerns_work(self):
+        # A loop named loop with a concern named imports has the ref loop/imports, which is also the long-session
+        # loop imports' branch. The branch, its pull request into main and its merge commit belong to the loop.
+        m = self.mini()
+        m.concern("loop/imports", concern_md(touches="[src/other/]"))
+        self.integrate(m, "imports/parser", 15)
+        self.graduate(m)
+        other = concern(self.doc(m), "loop/imports")
+        self.assertEqual(other["state"], "ready")
+        self.assertEqual(other["inputs"]["prs"], [])
+        self.assertIs(other["inputs"]["branch"]["exists"], False)
+        # From git alone, the graduation merge's subject does not link it either.
+        m.pr_error[PROJECT] = "gh: not authenticated"
+        other = concern(self.doc(m), "loop/imports")
+        self.assertNotIn("merges", other["inputs"])
+        self.assertEqual(other["state"], "unknown", "without pull requests, ready and building cannot be told apart")
+        # Without the long-session loop, the same branch is concern loop/imports' work, as before.
+        m = self.mini(mode=False)
+        m.concern("loop/imports", concern_md(touches="[src/other/]"))
+        self.assertEqual(concern(self.doc(m), "loop/imports")["state"], "building")
+
+    # C2
+
+    def test_staging_serving_the_loop_branch_head_is_its_integration_run(self):
+        m = self.mini()
+        head = self.integrate(m, "imports/parser", 15)
+        m.serve("staging", head)
+        doc = self.doc(m)
+        integration = loop_of(doc, "imports")["integration"]
+        self.assertEqual(integration["branch"], "loop/imports")
+        self.assertEqual(integration["head"], head)
+        self.assertEqual(integration["runs"], ["staging"])
+        self.assertIs(integration["on_main"], False)
+        self.assertEqual(drift_of(doc), [])
+        text = ls.board(doc, "imports")
+        self.assertIn("staging serves %s (loop/imports)" % head[:7], text)
+        self.assertIn("loop/imports @%s: not on main; staging serves it, the loop's integration run" % head[:7], text)
+
+    def test_another_loop_branch_on_staging_is_a_finding(self):
+        m = self.mini()
+        self.integrate(m, "imports/parser", 15)
+        stray = m.detached("stray", m.main, files=("src/z.py",))
+        m.branches["loop/exports"] = stray
+        m.serve("staging", stray)
+        doc = self.doc(m)
+        self.assertEqual(loop_of(doc, "imports")["integration"]["runs"], [])
+        findings = [d for d in doc["drift"] if "loop/exports" in d["finding"]]
+        self.assertEqual(len(findings), 1, doc["drift"])
+        self.assertIn("staging", findings[0]["where"])
+        self.assertIn("long-session/D9", findings[0]["finding"])
+
+    def test_two_long_session_loops_each_read_their_own_run(self):
+        m = self.mini()
+        m.loop("exports", front="mode: long-session")
+        m.branches["loop/exports"] = m.main
+        m.concern("exports/writer", concern_md(touches="[src/writer/]"))
+        self.integrate(m, "imports/parser", 15)
+        head = self.integrate(m, "exports/writer", 16, body=independent_body("exports/writer"),
+                              files=("src/writer/a.py",))
+        m.serve("staging", head)
+        doc = self.doc(m)
+        self.assertEqual(loop_of(doc, "imports")["integration"]["runs"], [])
+        self.assertEqual(loop_of(doc, "exports")["integration"]["runs"], ["staging"])
+        self.assertEqual(concern(doc, "exports/writer")["state"], "integrated")
+        self.assertEqual(drift_of(doc), [])
+
+    def test_two_loop_branches_on_staging_at_once_are_a_finding(self):
+        m = self.mini()
+        m.files["LOOP.md"] = LOOP_MD.replace(
+            "| staging | staging | yes | no | owner | `sh served.sh staging` | |",
+            "| staging/a | staging | yes | no | owner | `sh served.sh staging-a` | |\n"
+            "| staging/b | staging | yes | no | owner | `sh served.sh staging-b` | |")
+        m.loop("exports", front="mode: long-session")
+        m.branches["loop/exports"] = m.main
+        m.concern("exports/writer", concern_md(touches="[src/writer/]"))
+        imports = self.integrate(m, "imports/parser", 15)
+        exports = self.integrate(m, "exports/writer", 16, body=independent_body("exports/writer"),
+                                 files=("src/writer/a.py",))
+        m.served.update({"staging/a": imports, "staging/b": exports})
+        doc = self.doc(m)
+        self.assertEqual(loop_of(doc, "imports")["integration"]["runs"], ["staging/a"])
+        self.assertEqual(loop_of(doc, "exports")["integration"]["runs"], ["staging/b"])
+        findings = [d for d in drift_of(doc) if "more than one loop branch" in d["finding"]]
+        self.assertEqual(len(findings), 1, doc["drift"])
+
+    def test_a_loop_branch_beyond_staging_is_a_finding(self):
+        m = self.mini()
+        head = self.integrate(m, "imports/parser", 15)
+        m.serve("production", head)
+        doc = self.doc(m)
+        self.assertEqual(loop_of(doc, "imports")["integration"]["runs"], [])
+        self.assertTrue(any("production" in d["where"] and "loop/imports" in d["finding"] for d in doc["drift"]),
+                        doc["drift"])
+
+    def test_a_commit_on_no_branch_is_neither_a_run_nor_a_finding(self):
+        m = self.mini()
+        self.integrate(m, "imports/parser", 15)
+        m.serve("staging", m.detached("hotfix", m.main, files=("src/z.py",)))
+        doc = self.doc(m)
+        self.assertEqual(loop_of(doc, "imports")["integration"]["runs"], [])
+        self.assertEqual(drift_of(doc), [])
+
+    # C3
+
+    def graduated(self, evidence=()):
+        m = self.mini()
+        m.files["docs/loops/imports/README.md"] = readme_md(front="mode: long-session") + INTEGRATION_SECTION
+        self.integrate(m, "imports/parser", 15)
+        self.integrate(m, "imports/storage", 16, body=independent_body("imports/storage"),
+                       files=("src/storage/a.py",))
+        merge = self.graduate(m)
+        m.concern("imports/parser", concern_md(touches="[src/parser/]", claims=[
+            "- **C1** A sheet parses. Prove: 3 sheets, on staging.",
+            "- **C2** A bad sheet is refused. Prove: 1 bad sheet, on staging."],
+            evidence=[e.replace("@SHA", "@" + self.work["imports/parser"][:7]) for e in evidence]))
+        return m, merge
+
+    def test_once_on_main_each_unproven_covered_claim_and_each_uncovered_claim_is_a_gap(self):
+        m, merge = self.graduated(["- 2026-12-16 · C1 · HOLDS · rung 1 · staging @SHA · 3 sheets round-tripped"])
+        doc = self.doc(m)
+        integration = loop_of(doc, "imports")["integration"]
+        self.assertIs(integration["on_main"], True)
+        gaps = {g["claim"]: g for g in integration["gaps"]}
+        self.assertEqual(sorted(gaps), ["imports/parser/C2", "imports/storage/C1"])
+        self.assertEqual(gaps["imports/parser/C2"]["covered_by"], "A file imported on staging is stored unchanged")
+        self.assertIn("no staging HOLDS", gaps["imports/parser/C2"]["why"])
+        self.assertIsNone(gaps["imports/storage/C1"]["covered_by"])
+        self.assertIn("no check", gaps["imports/storage/C1"]["why"])
+        self.assertNotEqual(concern(doc, "imports/parser")["state"], "integrated", "its work is on main now")
+        self.assertEqual(drift_of(doc), [])
+        text = ls.board(doc, "imports")
+        self.assertIn("Gaps (2)", text)
+        self.assertIn("imports/storage/C1: no check of the Integration section covers it", text)
+
+    def test_a_covered_claim_whose_staging_holds_cites_a_commit_off_main_is_a_gap(self):
+        m, _ = self.graduated(["- 2026-12-16 · C1 · HOLDS · rung 1 · staging @%s · 3 sheets" % sha_of("elsewhere")[:7]])
+        m.detached("elsewhere", m.root)
+        gaps = {g["claim"] for g in loop_of(self.doc(m), "imports")["integration"]["gaps"]}
+        self.assertIn("imports/parser/C1", gaps)
+
+    def test_before_graduation_there_are_no_gaps(self):
+        m = self.mini()
+        m.files["docs/loops/imports/README.md"] = readme_md(front="mode: long-session") + INTEGRATION_SECTION
+        self.integrate(m, "imports/parser", 15)
+        self.assertEqual(loop_of(self.doc(m), "imports")["integration"]["gaps"], [])
+
+    def test_a_loop_branch_just_cut_from_main_is_not_on_main(self):
+        m = self.mini()
+        integration = loop_of(self.doc(m), "imports")["integration"]
+        self.assertEqual((integration["head"], integration["on_main"], integration["gaps"]), (m.main, False, []))
+
+    def test_a_squash_merged_loop_branch_is_drift(self):
+        m = self.mini()
+        self.integrate(m, "imports/parser", 15)
+        self.graduate(m, squash=True)
+        doc = self.doc(m)
+        self.assertIs(loop_of(doc, "imports")["integration"]["on_main"], False)
+        self.assertEqual(loop_of(doc, "imports")["integration"]["gaps"], [])
+        squash = [d for d in doc["drift"] if "not an ancestor of main" in d["finding"]]
+        self.assertEqual(len(squash), 1, doc["drift"])
+        self.assertIn("long-session/D12", squash[0]["finding"])
+        self.assertIn("docs/loops/imports/README.md", squash[0]["where"])
+
+
+class LongSessionSkillTest(unittest.TestCase):
+    """long-session/D19: the table names integrated just above building, as the schema does."""
+
+    def test_the_table_has_integrated_just_above_building(self):
+        with open(SKILL, encoding="utf-8") as f:
+            states = derivation_table_states(f.read())
+        self.assertEqual(states[states.index("integrated") + 1], "building")

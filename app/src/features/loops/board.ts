@@ -25,6 +25,7 @@ export const CONCERN_STATES = [
   'open',
   'blocked',
   'ready',
+  'integrated',
   'building',
   'merged',
   'shipped',
