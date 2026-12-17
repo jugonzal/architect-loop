@@ -1,0 +1,4 @@
+{
+  "comment": "The imports loop's session verdict, worked out by hand: no question is open and no claim is contradicted, so it continues; parser is ready, but its only gated effect (release) is the holder's own act after the loop graduates, so nothing is parked.",
+  "imports": {"verdict": "continue", "reasons": [], "parked": []}
+}

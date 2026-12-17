@@ -1,0 +1,8 @@
+{
+  "comment": "The imports loop continues with parser and storage ready. workers is ready too, but its effects cross spending, a gate an agent crosses only after its holder's yes, so it is parked in bo's queue. Its release, like parser's, is the holder's own act after the loop graduates, so it parks nothing. Parking stops nothing.",
+  "imports": {
+    "verdict": "continue",
+    "reasons": [],
+    "parked": [{"concern": "imports/workers", "gate": "spending", "holder": "bo"}]
+  }
+}
