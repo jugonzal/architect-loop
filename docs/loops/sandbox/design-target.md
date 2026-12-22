@@ -34,10 +34,15 @@ ships-to: main
 | # | Question | Blocks | Default if unanswered |
 | --- | --- | --- | --- |
 | ~~Q1~~ | ~~Which greeting does the sandbox's example print?~~ → D1 | | |
+| Q2 | Which farewell does the sandbox's example print after its greeting? (it exists for the trial of phone-relay/answer-orders Q1) | Nothing real: the answer is only recorded | No farewell |
 
 **Q1 options**
 - **hello**: the shortest, and the one `build-target` already writes. (recommended)
 - **hi**: shorter still, and differs from `build-target`, so a mix-up shows.
+
+**Q2 options**
+- **bye**: the shortest, and it matches `hello` in tone. (recommended)
+- **goodbye**: more formal, and longer than the greeting.
 
 ## Evidence
 
