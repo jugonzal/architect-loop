@@ -1,5 +1,5 @@
 ---
-needs: [order-contract, phone-relay/D1, command-center/D17]
+needs: [order-contract, phone-relay/D1, phone-relay/D3, command-center/D17]
 touches: [plugin/skills/loop-relay/references/answers.md, plugin/skills/loop-relay/scripts/claim.py, plugin/skills/loop-design/SKILL.md, tests/test_relay_claim.py]
 effects: [a plugin release that has this skill cut and installed on the owner's desktop for the proofs (the owner cuts it; gates: release)]
 ships-to: main
@@ -9,7 +9,8 @@ ships-to: main
 ## Done when
 
 - **C1** A scheduled run turns a queued answer into a numbered decision in the right file, in the owner's words,
-  through `/loop-design`, and merges its loop-document PR under `LOOP.md` §2.1. Prove: one answer to a `sandbox`
+  through `/loop-design`, marked as given from the phone, and merges its loop-document PR under `LOOP.md` §2.1 (per
+  phone-relay/D3). Prove: one answer to a `sandbox`
   question queued from a phone, with the run and the merged PR listed, from main.
 - **C2** An order runs at most once. Two runs that overlap never both run it, and an order whose run died is shown as
   interrupted, not run again silently. Prove: tests of each change of an order's state, by CI on main, then two runs
@@ -18,6 +19,23 @@ ships-to: main
   question, which becomes a new card. Prove: one order for each of the three, from main.
 
 ## Design
+
+### Approach
+
+- **The skill's rule changes** (per phone-relay/D3): `loop-design` accepts a decision made in the conversation, or in
+  an order that `/loop-relay` hands it from the owner's own page. Nothing else counts, and it still never answers for
+  the owner.
+- **One answer, one pass:** the run records the chosen option and the note, updates what the decision changes, and
+  merges. It never waits for a reply. A follow-up is written as an open question with options, so the next published
+  status makes it a card (C3).
+- **Its own worktree** from `origin/main` for each order, so the owner's checkout is never touched.
+- **Taking an order** (C2): `claim.py` prints the write that moves it from queued to taken, with the version just read.
+  A check that finds an order taken more than 6 hours ago marks it interrupted. The 6 hours is an estimate, to be
+  corrected from real runs. The owner decides whether to queue it again.
+- **First, the spike:** Q1 is settled with `/loop-prove phone-relay/answer-orders Q1` before anything is built. It also
+  shows whether a run counts against the Claude plan, which the README assumes.
+
+Rollback: revert the PR, which restores `loop-design`'s rule. Decisions already recorded stay, as the owner's.
 
 ## Decisions
 

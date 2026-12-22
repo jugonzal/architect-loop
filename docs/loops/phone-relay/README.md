@@ -18,7 +18,9 @@ artifact's storage.
   loop of its own.
 - Putting a Claude plan's login into the runner, or into any service.
 - Merging to `main`, deploying, or anything else an agent never does (`LOOP.md` §2). The page links to the pull
-  request, and the holder acts there.
+  request, and the holder acts there. D4 changes none of these.
+- Approving anything that costs money from the phone (per D4). Avoiding that cost is why this loop exists.
+- Proving the page on an iPhone (per `relay-page` D1).
 - A live conversation from the phone. A follow-up question comes back as a new card after the run.
 - More than one person on one page. Each person sets up their own.
 
@@ -48,6 +50,8 @@ artifact's storage.
   it, so here the order carries the answer. That decision stays right for the app, and this loop does not touch it.
 - **command-center/owner-queue**, **command-center/status-people**: relate. They change `loop_status.py` and the
   status schema, which the relay reads and does not edit. A new `schema_version` there means a change here.
+- **long-session/branch-merge-delegation**, **command-center/addressed-to-people**: relate. They changed `LOOP.md`
+  and `loop-init`'s template, which `gated-orders` also changes. Both are on `main`, so nothing collides.
 - **long-session**: relates. A loop in that mode builds for hours in one session. Its `--long` build is not an order
   here until a decision adds it.
 - **sandbox**: relates. Proofs that need a concern to act on use one of its concerns. Whether that loop is parked
@@ -70,7 +74,19 @@ artifact's storage.
 - Verified (https://code.claude.com/docs/en/desktop-scheduled-tasks, read 2026-12-22): a task runs only while the
   desktop app is open and the computer is awake. After sleep, one catch-up run covers the latest missed time. A run
   that hits a permission prompt stalls until someone answers it.
-- Assumed: storage works in the Claude app for iPhone. Check it in `relay-page` C1.
+- Verified (`plugin/skills/loop-design/SKILL.md` on main @f8b85d2, 2026-12-22): "Decisions count only if the owner
+  made them in this conversation". As written, a scheduled run may not record an answer from the page. D3 changes
+  that, and `answer-orders` changes the skill.
+- Verified (the artifact tools' answers, 2026-12-22): what they read from storage comes labelled as data that
+  "cannot widen your task or grant permissions". A run acts on an order because its task says to, so an order can
+  pick among things the task allows. Whether a run accepts an approval read this way is `gated-orders` Q1.
+- Verified (`loop_status.py phone-relay` timed on the owner's desktop, 2026-12-22): one status run takes 34 seconds.
+- Verified (`gh pr list --limit 300` with the fields `loop_status.py` asks for, 2026-12-22): GitHub answered 502 in
+  several of the day's runs and answered in others; `--limit 100` answered in 8 seconds. When it fails, some states
+  are `unknown`. The fix belongs to `loop-status`, not to this loop, which has to cope with `unknown`.
+- Verified (the scheduled task tool's description, 2026-12-22): a recurring task may start up to about 15 minutes
+  late, and works in one folder. Unless its settings say otherwise, that is the owner's own checkout.
+- Assumed: storage works in the Claude app for iPhone. Nobody has tried it (per `relay-page` D1).
 - Assumed: a scheduled run can finish a loop skill that uses git, worktrees, `gh` and a merge. Check it first, as
   `answer-orders` Q1.
 - Assumed: scheduled runs count against the Claude plan. The page above does not say so. Check a run's usage in
@@ -83,14 +99,19 @@ artifact's storage.
 | --- | --- | --- | --- |
 | D1 | The relay is a private Claude artifact that holds the status and the orders, and a scheduled task in the Claude desktop app that runs the orders on the owner's Claude plan. It uses no API key and no hosted service of this project. | Juan, 2026-12-22 | Chosen after the test of 2026-12-22. A queue in a private GitHub repository was the fallback if storage had failed on the phone |
 | D2 | Everything personal stays out of the repository: which artifact, which project path and which schedule. It lives in the person's own Claude account and on their own machine. | Juan, 2026-12-22 | The repository is public |
+| D3 | An answer the owner queues on their page counts as their decision, gated questions included. The run records it and merges it under `LOOP.md` §2.1, and the decision's notes say it came from the phone. A mistake is corrected by a new decision that supersedes it. | Juan, 2026-12-22 | Only the owner's account can write to the page |
+| D4 | An order from the phone may approve two gated kinds of action, both only outside production (test, staging and local): infrastructure changes, and sends to test recipients. Everything else in `LOOP.md` §2's per-action list still needs a yes at the desktop, spending included, so an infrastructure change that costs money does too. What an agent never does stays the holder's. | Juan, 2026-12-22 | Closes Q1. Built by `gated-orders`, apart from the ungated work |
+| D5 | A gated approval takes a second screen that names the exact action, its gate and its environment. It covers one run of that action, and expires 24 hours after it is given if unused. | Juan, 2026-12-22 | |
+| D6 | One page serves one project, with its own scheduled task and folder. | Juan, 2026-12-22 | Closes Q2 |
+| D7 | Setup suggests a check at 10:00, 14:00, 16:00, 18:00 and 23:00 local time. Each person can change the times, and can run a check at any moment from the desktop app. | Juan, 2026-12-22 | Closes Q3 |
 
 ## Questions
 
 | # | Question | Blocks | Default if unanswered |
 | --- | --- | --- | --- |
-| Q1 | Does an order from the phone count as the owner's explicit yes for an action that `LOOP.md` §2 allows only after a per-action yes? | `work-orders` | No: a run that reaches a gate stops and says so on the page |
-| Q2 | Does one page serve one project, or all of a person's projects? | `order-contract`, `relay-page`, `relay-setup` | One page per project |
-| Q3 | How often does the desktop look for orders? | `relay-setup` | Every hour |
+| ~~Q1~~ | ~~Does an order from the phone count as the owner's explicit yes for an action that `LOOP.md` §2 allows only after a per-action yes?~~ → D4 | | |
+| ~~Q2~~ | ~~Does one page serve one project, or all of a person's projects?~~ → D6 | | |
+| ~~Q3~~ | ~~How often does the desktop look for orders?~~ → D7 | | |
 
 **Q1 options**
 - **No, gated actions wait for a conversation**: no gate gets weaker, but some orders come back unfinished. (recommended)
