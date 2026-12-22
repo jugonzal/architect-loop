@@ -13,15 +13,28 @@ ships-to: main
   phone, with `git status` of the main checkout before and after, from main.
 - **C2** Queued proofs, records and ship briefs run their skills, and each result can be read on the page. Prove: one
   order of each, from main.
-- **C3** A run takes answers before other work, and starts no more orders than its set limit. The rest stay queued and
-  say so. Prove: tests of the pick on mixed queues, by CI on main.
+- **C3** A check runs every queued answer, record, proof and ship brief, then starts at most 3 builds (per D1). The
+  other builds stay queued and say so. Prove: tests of the pick on mixed queues, by CI on main.
 
 ## Design
+
+### Approach
+
+- `pick.py` sorts the queue: answers first, since they can unblock the rest, then records, proofs and ship briefs,
+  one after another. Then at most 3 builds (per D1), each in its own worktree with its own agent, as
+  `/loop-build <loop> --ready` does.
+- After the answers, the status is derived again, so an order they made out of date is refused, not run.
+- A run that reaches a gate stops that order and says which gate and why. Approving it from the phone is
+  `gated-orders`' work, and this concern does not wait for it.
+- The result on the page is the skill's final report and any pull request's link.
+
+Rollback: revert the PR. Open pull requests stay for the owner to close.
 
 ## Decisions
 
 | # | Decision | Decided by, date | Closes |
 | --- | --- | --- | --- |
+| D1 | One check runs all queued answers, records, proofs and ship briefs, then at most 3 builds. | Juan, 2026-12-22 | |
 
 ## Questions
 

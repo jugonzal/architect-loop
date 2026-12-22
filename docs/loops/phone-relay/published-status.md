@@ -19,6 +19,21 @@ ships-to: main
 
 ## Design
 
+### Approach
+
+- `publish.py` runs `loop_status.py --json`, then writes one file for the queue and the rest of the small parts, and
+  one file for each loop. On this repository the four loops there were before this one took 225 KB. A loop over
+  the limit is split by concern (C1).
+- The run saves those files with the artifact tool that writes from files, so the text costs no tokens (C2). They go
+  under the repository's git directory (`git rev-parse --git-path loop-relay`), so the checkout stays clean.
+  Assumed: the tool accepts files there. Its description asks for the working directory and may refuse `/tmp`.
+- A loop missing from the new status is deleted in a second write, since the tool that writes from files cannot
+  delete.
+- The check-in is written first, before the status is derived, so a run that fails later still shows (C3).
+- If the status cannot be derived, the last one stays, and the check-in says why.
+
+Rollback: revert the PR. Storage is a copy, and the next run rewrites it.
+
 ## Decisions
 
 | # | Decision | Decided by, date | Closes |
