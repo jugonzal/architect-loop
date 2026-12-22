@@ -68,6 +68,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FACTS_VERSION = 1
@@ -88,6 +89,34 @@ LOOP_STATES = ("parked", "open", "backlog", "done", "active", "unknown")
 QUEUE_ORDER = ("question", "review", "ship", "proof", "fact", "stuck", "contradiction", "refused_pr", "record")
 
 PR_FIELDS = "number,title,headRefName,baseRefName,state,isDraft,mergeCommit,body,url,statusCheckRollup,files"
+# The newest pull requests are read in pages of this many. GitHub gives up on a GraphQL request after about 10
+# seconds and answers 502, and `gh pr list --limit 300` asks for 100 a page, whose changed files and checks came close
+# to that. A page that fails that way is asked for again, after each of these waits (seconds), at half the size.
+PR_LIMIT, PR_PAGE = 300, 50
+PR_RETRY_WAITS = (1, 3, 9)
+PR_QUERY = " ".join("""query($owner: String!, $name: String!, $first: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: $first, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number title headRefName baseRefName state isDraft body url
+        mergeCommit { oid }
+        files(first: 100) { nodes { path } }
+        commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+          __typename
+          ... on CheckRun { status conclusion }
+          ... on StatusContext { state }
+        } } } } } }
+      }
+    }
+  }
+}""".split())
+# An error that is GitHub's or the network's and not the caller's: worth another try, and nothing to sign in for.
+OUTAGE_RE = re.compile(r"\bHTTP 5\d\d\b|\banswered 5\d\d\b|\btimed out\b|\btimeout\b|error connecting to|cannot be reached|"
+                       r"check your internet connection|connection re(?:set|fused)|unexpected EOF|"
+                       r"something went wrong while executing your query", re.I)
+SIGN_IN_NEXT = "Authenticate gh (gh auth login), then /loop-status again"
+OUTAGE_NEXT = "Wait a few minutes: GitHub failed to answer, and gh needs no change. Then /loop-status again"
 SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 FULL_SHA_RE = re.compile(r"\b[0-9a-f]{40}\b")
 DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
@@ -445,6 +474,21 @@ def normalize_pr(raw, repository):
         "body": raw.get("body") or "",
         "files": [f["path"] for f in raw.get("files") or [] if isinstance(f, dict) and f.get("path")],
     }
+
+
+def gh_shape(node):
+    """A pull request as PR_QUERY returns it, in the shape gh pr list --json prints it."""
+    commits = (node.get("commits") or {}).get("nodes") or []
+    rollup = None
+    if commits:
+        rollup = (commits[-1].get("commit") or {}).get("statusCheckRollup") or {}
+        rollup = (rollup.get("contexts") or {}).get("nodes") or []
+    return dict(node, files=(node.get("files") or {}).get("nodes") or [], statusCheckRollup=rollup)
+
+
+def unread_prs_next(errors):
+    """The next step when pull requests cannot be read: wait when every error is an outage, else sign in."""
+    return OUTAGE_NEXT if errors and all(OUTAGE_RE.search(e) for e in errors) else SIGN_IN_NEXT
 
 
 def proof_section(body):
@@ -1483,7 +1527,7 @@ class Derivation:
         env = c.ships_to
         e = self.p.environment(env) if env else None
         if self.prs_unreadable(c) and ("gh" in text or "auth" in text or "pull request" in text):
-            return "Authenticate gh (gh auth login), then /loop-status again"
+            return unread_prs_next([error for _, error in self.prs_unreadable(c)])
         if e is not None and e["error"]:
             if "TODO" in e["error"] or "no served-commit command" in e["error"]:
                 return "Fill in LOOP.md §3's served-commit command for %s, then /loop-status again" % env
@@ -1545,7 +1589,7 @@ class Derivation:
             loop.state = "unknown"
             loop.reason = ("None of its concerns has a decision or evidence, but whether one has linked work cannot "
                            "be read")
-            loop.next = "Authenticate gh (gh auth login), then /loop-status again"
+            loop.next = unread_prs_next([e for c in loop.concerns for _, e in self.prs_unreadable(c)])
             return
         states = [c.state for c in loop.concerns]
         done = sum(1 for s in states if s == "done")
@@ -2299,6 +2343,33 @@ def last_line(text, code):
     return lines[-1] if lines else "exit %d" % code
 
 
+def list_pull_requests(run, repo):
+    """(items, error): the newest PR_LIMIT pull requests in every state, as normalize_pr returns them. Either all of
+    them or none and why: a list with a page missing would say that work does not exist."""
+    owner, _, name = repo.partition("/")
+    items, after, size = [], None, PR_PAGE
+    while len(items) < PR_LIMIT:
+        for wait in PR_RETRY_WAITS + (None,):
+            argv = ["gh", "api", "graphql", "-f", "query=" + PR_QUERY, "-f", "owner=" + owner, "-f", "name=" + name,
+                    "-F", "first=%d" % min(size, PR_LIMIT - len(items))]
+            code, out, err = run.run(argv + (["-f", "after=" + after] if after else []), timeout=60)
+            if code == 0:
+                break
+            if wait is None or not OUTAGE_RE.search(err):
+                return [], last_line(err, code)
+            time.sleep(wait)
+            size = max(1, size // 2)
+        try:
+            page = json.loads(out)["data"]["repository"]["pullRequests"]
+            items += [normalize_pr(gh_shape(node), repo) for node in page["nodes"]]
+            more, after = page["pageInfo"]["hasNextPage"], page["pageInfo"]["endCursor"]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return [], "gh api graphql printed no list of pull requests"
+        if not more:
+            break
+    return items, None
+
+
 def project_from_url(url):
     m = re.search(r"github\.com[:/]+([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$", url.strip())
     return "%s/%s" % (m.group(1), m.group(2)) if m else None
@@ -2399,15 +2470,8 @@ def gather(root=".", project=None, as_of=None, fetch=True, env=None, main=None):
         for repo, number in c.pr_refs:
             wanted.setdefault(repo, set()).add(number)
     for repo in [facts["project"]] + model.other_repositories():
-        code, out, err = run.run(["gh", "pr", "list", "--repo", repo, "--state", "all", "--limit", "300", "--json",
-                                  PR_FIELDS])
-        entry = {"repository": repo, "items": [], "error": None}
-        try:
-            entry["items"] = [normalize_pr(p, repo) for p in json.loads(out)] if code == 0 else []
-            if code:
-                entry["error"] = last_line(err, code)
-        except ValueError:
-            entry["error"] = "gh pr list printed no JSON"
+        items, error = list_pull_requests(run, repo)
+        entry = {"repository": repo, "items": items, "error": error}
         if not entry["error"]:
             for number in sorted(wanted.get(repo, set()) - {p["number"] for p in entry["items"]}):
                 code, out, err = run.run(["gh", "pr", "view", str(number), "--repo", repo, "--json", PR_FIELDS])
@@ -2659,7 +2723,7 @@ def concern_view(doc, ref):
         out.append(row("  pr", "%s#%d %s%s, %s → %s, merge %s, on main: %s, checks %s · %s" % (
             pr["repository"], pr["number"], pr["state"], " (draft)" if pr["draft"] else "", pr["head"], pr["base"],
             (pr["merge_commit"] or "—")[:7], {True: "yes", False: "no", None: "—"}[pr["on_main"]], pr["checks"],
-            pr["url"]), "gh pr list; git merge-base --is-ancestor"))
+            pr["url"]), "gh api graphql; git merge-base --is-ancestor"))
     for sha in inputs["commits"]:
         out.append(row("  commit", sha[:7], "git log origin/main, Concern trailers"))
     branch = inputs.get("branch")

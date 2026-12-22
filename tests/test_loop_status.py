@@ -66,6 +66,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -371,7 +372,7 @@ class World:
             specs = self.spec["other_repositories"][repository]["pull_requests"]
         return [gh_pr(repository, s, self.sha) for s in specs]
 
-    def setup_gh(self, authenticated):
+    def setup_gh(self, authenticated, **state):
         self.bin = os.path.join(self.tmp, "bin")
         os.makedirs(self.bin, exist_ok=True)
         shim = os.path.join(self.bin, "gh")
@@ -387,7 +388,7 @@ class World:
         self.gh_state = os.path.join(self.tmp, "gh-state.json")
         self.gh_log = os.path.join(self.tmp, "gh-calls.jsonl")
         with open(self.gh_state, "w") as f:
-            json.dump({"authenticated": authenticated, "repositories": repositories}, f)
+            json.dump(dict(state, authenticated=authenticated, repositories=repositories), f)
         open(self.gh_log, "w").close()
 
     def env(self):
@@ -621,7 +622,9 @@ class WorldTest(unittest.TestCase):
         self.assertFalse([c for c in commands if "served.sh <URL>" in c], "a TODO row is not run")
         for call in self.world.gh_calls():
             self.assertIn(call[0], ("pr", "run", "api"), call)
-            if call[0] == "api":
+            if call[:2] == ["api", "graphql"]:
+                self.assertTrue(any(a.startswith("query=query(") for a in call), call)
+            elif call[0] == "api":
                 self.assertTrue(call[1].startswith("repos/example/tools"), call)
         vault = next(e for e in self.facts["environments"] if e["name"] == "vault")
         self.assertIn("may not read", vault["error"])
@@ -656,6 +659,29 @@ class WorldTest(unittest.TestCase):
         self.assertEqual(loop_of(doc, "search")["state"], "unknown")
         self.assertIn("pull requests", [m["fact"] for m in doc["missing"]])
         self.assertTrue(any(m["fact"].startswith("checks on main") for m in doc["missing"]))
+
+    def test_a_page_github_takes_too_long_over_is_read_in_smaller_ones(self):
+        self.world.setup_gh(authenticated=True, graphql_max_first=6)
+        try:
+            with mock.patch.object(ls.time, "sleep"):
+                doc = ls.derive(self.world.gather())
+        finally:
+            self.world.setup_gh(authenticated=True)
+        self.assertEqual(doc, self.doc)
+
+    def test_while_github_is_down_pull_requests_are_unknown_and_the_advice_is_to_wait(self):
+        self.world.setup_gh(authenticated=True, graphql_max_first=0)
+        try:
+            with mock.patch.object(ls.time, "sleep"):
+                facts = self.world.gather()
+        finally:
+            self.world.setup_gh(authenticated=True)
+        self.assertEqual({(e["error"], len(e["items"])) for e in facts["pull_requests"]}, {("gh: HTTP 502", 0)})
+        doc = ls.derive(facts)
+        check_document(self, doc)
+        self.assertEqual(states(doc)["reports/exporter"], "unknown")
+        self.assertEqual(concern(doc, "reports/exporter")["next"], ls.OUTAGE_NEXT)
+        self.assertEqual(loop_of(doc, "search")["next"], ls.OUTAGE_NEXT)
 
     def test_the_board(self):
         text = ls.board(self.doc)
@@ -1568,6 +1594,87 @@ class ChangesAnswerTest(unittest.TestCase):
         later = self.git("rev-parse", "HEAD")
         self.deploy()
         self.assertEqual(self.changes()["value"], [later])
+
+
+class FakePages:
+    """A Runner whose gh serves `total` pull requests, newest first. `fail(first, after)` may return an error."""
+
+    def __init__(self, total, fail=lambda first, after: None):
+        self.total, self.fail, self.asked = total, fail, []
+
+    def run(self, argv, timeout=None):
+        given = dict(a.split("=", 1) for flag, a in zip(argv, argv[1:]) if flag in ("-f", "-F"))
+        first, after = int(given["first"]), int(given.get("after", 0))
+        self.asked.append((first, after))
+        error = self.fail(first, after)
+        if error:
+            return 1, "", error
+        end = min(after + first, self.total)
+        nodes = [{"number": self.total - i, "state": "OPEN"} for i in range(after, end)]
+        return 0, json.dumps({"data": {"repository": {"pullRequests": {
+            "nodes": nodes, "pageInfo": {"hasNextPage": end < self.total, "endCursor": str(end)}}}}}), ""
+
+
+class PullRequestPagesTest(unittest.TestCase):
+    """Pull requests are read in pages GitHub can answer in time, and either all of them are read or none."""
+
+    def read(self, run):
+        with mock.patch.object(ls.time, "sleep") as sleep:
+            items, error = ls.list_pull_requests(run, PROJECT)
+        self.waits = [call.args[0] for call in sleep.call_args_list]
+        return [p["number"] for p in items], error
+
+    def test_the_newest_300_are_read_in_small_pages(self):
+        run = FakePages(1000)
+        self.assertEqual(self.read(run), (list(range(1000, 700, -1)), None))
+        self.assertEqual(run.asked, [(50, n) for n in range(0, 300, 50)])
+        run = FakePages(60)
+        self.assertEqual(self.read(run), (list(range(60, 0, -1)), None))
+        self.assertEqual(len(run.asked), 2)
+        self.assertEqual(self.read(FakePages(0)), ([], None))
+
+    def test_a_page_too_heavy_is_split_without_losing_or_repeating_any(self):
+        run = FakePages(1000, lambda first, after: "gh: HTTP 502" if after >= 100 and first > 12 else None)
+        self.assertEqual(self.read(run), (list(range(1000, 700, -1)), None))
+        self.assertEqual(run.asked[:5], [(50, 0), (50, 50), (50, 100), (25, 100), (12, 100)])
+        self.assertEqual(self.waits, [1, 3])
+
+    def test_an_outage_ends_after_a_bounded_number_of_tries_with_nothing_read(self):
+        run = FakePages(1000, lambda first, after: "gh: HTTP 502" if after >= 50 else None)
+        self.assertEqual(self.read(run), ([], "gh: HTTP 502"))
+        self.assertEqual(len(run.asked), 2 + len(ls.PR_RETRY_WAITS))
+
+    def test_an_error_that_is_not_an_outage_is_not_retried(self):
+        for error in ("gh: Bad credentials (HTTP 401)", "To get started with GitHub CLI, please run:  gh auth login",
+                      "gh: Could not resolve to a Repository with the name 'example/x502'."):
+            run = FakePages(10, lambda first, after: error)
+            self.assertEqual(self.read(run), ([], error))
+            self.assertEqual(len(run.asked), 1)
+
+    def test_an_answer_that_is_not_a_list_is_an_error(self):
+        run = mock.Mock()
+        for out in ("", "[]", '{"data": {"repository": null}}'):
+            run.run.return_value = (0, out, "")
+            numbers, error = self.read(run)
+            self.assertEqual(numbers, [])
+            self.assertIn("no list", error)
+
+    def test_checks_keep_the_difference_between_none_and_unknown(self):
+        def checks(commits):
+            return ls.normalize_pr(ls.gh_shape({"number": 1, "commits": {"nodes": commits}}), PROJECT)["checks"]
+        self.assertEqual(checks([]), "unknown")
+        self.assertEqual(checks([{"commit": {"statusCheckRollup": None}}]), "none")
+        self.assertEqual(checks([{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+            {"__typename": "StatusContext", "state": "SUCCESS"}]}}}}]), "success")
+
+    def test_the_advice_follows_the_error(self):
+        for error in ("HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)", "timed out after 60 s",
+                      "GitHub answered 502 for /graphql", "GitHub cannot be reached: refused",
+                      "check your internet connection or https://githubstatus.com"):
+            self.assertEqual(ls.unread_prs_next([error]), ls.OUTAGE_NEXT, error)
+        for errors in ([], ["gh: not authenticated"], ["gh: Bad credentials (HTTP 401)"],
+                       ["gh: HTTP 502", "gh: Bad credentials (HTTP 401)"]):
+            self.assertEqual(ls.unread_prs_next(errors), ls.SIGN_IN_NEXT, errors)
 
 
 class SkillTest(unittest.TestCase):
