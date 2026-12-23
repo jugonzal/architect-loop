@@ -1,5 +1,5 @@
 ---
-needs: [order-contract, phone-relay/D1, phone-relay/D3, command-center/D17]
+needs: [order-contract, phone-relay/D1, phone-relay/D3, phone-relay/D8, command-center/D17]
 touches: [plugin/skills/loop-relay/references/answers.md, plugin/skills/loop-relay/scripts/claim.py, plugin/skills/loop-design/SKILL.md, tests/test_relay_claim.py]
 effects: [a plugin release that has this skill cut and installed on the owner's desktop for the proofs (the owner cuts it; gates: release)]
 ships-to: main
@@ -32,8 +32,9 @@ ships-to: main
 - **Taking an order** (C2): `claim.py` prints the write that moves it from queued to taken, with the version just read.
   A check that finds an order taken more than 6 hours ago marks it interrupted. The 6 hours is an estimate, to be
   corrected from real runs. The owner decides whether to queue it again.
-- **First, the spike:** Q1 is settled with `/loop-prove phone-relay/answer-orders Q1` before anything is built. It also
-  shows whether a run counts against the Claude plan, which the README assumes.
+- **Permissions** (per phone-relay/D8): the run works in Auto mode with nothing added. If Auto mode refuses a command,
+  the run does not try another route: it stops that order and puts the command and the refusal on the page (C3).
+- **Plan usage:** C1's proof also compares the Claude plan's usage before and after the run, which the README assumes.
 
 Rollback: revert the PR, which restores `loop-design`'s rule. Decisions already recorded stay, as the owner's.
 
@@ -46,7 +47,7 @@ Rollback: revert the PR, which restores `loop-design`'s rule. Decisions already 
 
 | # | Question | Blocks | Default if unanswered |
 | --- | --- | --- | --- |
-| Q1 | Under which permission set-up does a scheduled run finish `/loop-design` with its commit, pull request and merge, with nobody attending? (a spike: try each) | C1, C3 | Auto mode, and whatever it refuses is reported on the page |
+| ~~Q1~~ | ~~Under which permission set-up does a scheduled run finish `/loop-design` with its commit, pull request and merge, with nobody attending? (a spike: try each)~~ → phone-relay/D8 | | |
 
 **Q1 options**
 - **Auto mode as it is**: nothing to set up, but its safety check may stop a push or a merge. (recommended)

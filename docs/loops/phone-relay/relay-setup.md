@@ -1,5 +1,5 @@
 ---
-needs: [published-status, answer-orders, relay-page, phone-relay/D2, phone-relay/D6, phone-relay/D7]
+needs: [published-status, answer-orders, relay-page, phone-relay/D2, phone-relay/D6, phone-relay/D7, phone-relay/D8]
 touches: [plugin/skills/loop-relay/SKILL.md, plugin/skills/loop-relay/references/setup.md, docs/adopting.md, README.md, tests/test_relay_setup.py]
 effects: [a plugin release that has this skill cut and installed for the proofs (the owner cuts it; gates: release)]
 ships-to: main
@@ -28,6 +28,8 @@ ships-to: main
 - It creates the page from the template, private to the person, then the task, offering D7's five times. The task's
   prompt holds the page's identity and says what an order may do. That prompt, on the person's machine, is the only
   place the link between the two is kept (per phone-relay/D2).
+- The task must be in Auto mode (per phone-relay/D8). Setup checks how it was saved, and if it is in another mode, says
+  how to change it on the task's page.
 - It says plainly: the desktop must be awake with the app open, a run uses the person's Claude plan, `LOOP.md` §2.1
   decides whether answers merge by themselves, and iPhone is untried (per `relay-page` D1).
 - Running it again finds the task by its name and the page by the identity in the task's prompt, updates both, and
