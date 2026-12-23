@@ -46,4 +46,7 @@ Rollback: revert the PR. Storage is a copy, and the next run rewrites it.
 
 ## Evidence
 
+- 2026-12-22 · C2 · HOLDS · rung 1 · main @f1f7d05 · On the owner's desktop, `publish.py` from main stored this repository's status twice in the owner's page, the second time over the first: 6 documents each time, derived at 04:01:17Z and 04:03:55Z on 2026-12-23. `publish.py compare` on the documents read back found no difference either time. Status text went from file to storage and back by path, so it never passed through the model. Removing a loop that is gone was not seen on the real page; tests cover it (rung 5). Run by hand, not by a schedule
+- 2026-12-22 · C3 · UNPROVEN · rung 1 · main @f1f7d05 · One run by hand recorded its start and its end in storage. No scheduled run has been made · needs owner: allow two scheduled checks on the desktop while no order is queued
+
 ## Shipped

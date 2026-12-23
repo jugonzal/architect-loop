@@ -46,4 +46,8 @@ Rollback: publish the previous template to the same page. Stored orders are kept
 
 ## Evidence
 
+- 2026-12-22 · C1 · UNPROVEN · rung 1 · main @f1f7d05 · Half proven. On the page from main, holding this repository's real status, the owner queued a build from the Claude app on Android and cancelled it 7 s later. Read back, storage held one order (`queued`, never taken) and one cancel that names it. The owner reported that the page worked. No question was answered: no order of kind `answer`, with an option or a note, was stored. One walkthrough · needs owner: on the phone, choose an option on one question, add a note, queue it, then cancel it
+- 2026-12-22 · C2 · HOLDS · rung 5 · main @f1f7d05 · The `check` workflow, run 51242845049 on f1f7d05, passed, and `tests/test_relay_page.py` gives 54 tests OK on the same tree. They run the page's own script against stored fixtures, in node with a stand-in for the browser and for storage: the last check-in and each outcome, each order state and its result, a status over a day old, storage that never answers (said within 10 s), storage that is absent and a listener that dies. Those failures were not provoked on the real page
+- 2026-12-22 · C3 · HOLDS · rung 5 · main @f1f7d05 · The same run and tests cover markup, unsafe links and hidden characters in stored text, and that no control merges or deploys. On the owner's real page the storage rules read back as one rule for everything, read `owner` and write `owner`. Reads made as the lower roles `admin` (2 orders stored) and `interact` (6 status documents stored) returned nothing. A write as a lower role was not tried
+
 ## Shipped
