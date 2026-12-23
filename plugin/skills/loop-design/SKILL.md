@@ -150,6 +150,33 @@ Nobody is there to reply, so such a run asks nothing and never waits:
 - **Write a follow-up as an open question**, with its options (step 5). If the answer is too unclear to record, do
   not guess: leave its question open, record no decision, and write what is unclear as the follow-up.
 
+## A design order from the owner's phone
+
+This section applies only when `/loop-relay` runs this one with a design the owner queued on their own private page,
+in this same run. The prompt that its script prints is the line below, and a note may follow it in the block shown
+[above](#an-answer-from-the-owners-phone):
+
+```text
+/loop-design <loop>[/<concern>]
+```
+
+The same line typed in a conversation is an ordinary design, with the owner there to ask. In an order's run nobody is
+there, so the grilling is written down instead:
+
+- **Do steps 1 to 3 as usual:** load the facts, read the code, shape the concerns.
+- **Write each question of step 4, and ask none.** It goes in the file that raises it, with its options, their
+  consequences, your recommendation, what it blocks and its default (step 5). Each becomes a card on the owner's page
+  once the status is published. Write only the questions that matter, the blocking ones first.
+- **Record no decision.** An order to design answers nothing, so do not take your own recommendation, and do not
+  record a choice as delegated. If the owner's note states a choice, recommend it in that question and quote the note.
+- **Change the design only where the code or a recorded decision settles it:** Where we are, the approach, `needs`,
+  `touches` and `effects`. Changing a goal, or what a claim promises, is a question. So is splitting, merging or
+  dropping a concern that has a decision, linked work or evidence.
+- **Leave a concern that is being built as it is.** What you find about it is a question too.
+- **Merge the PR** under `LOOP.md` §2.1, as the Boundary says. If there was nothing to change, open none and say so.
+
+End with the report of step 8. Name each new question by its id, and say which concerns are ready now.
+
 ## Long-session mode
 
 A loop runs in long-session mode only when its README's front matter says `mode: long-session` (docs/method.md,
