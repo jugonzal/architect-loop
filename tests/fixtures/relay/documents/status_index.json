@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "status_schema_version": 1,
+  "project": "example/reports",
+  "as_of": "2026-10-20T15:00:00Z",
+  "main": {
+    "branch": "main",
+    "sha": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+    "ci": "success"
+  },
+  "environments": [
+    {
+      "name": "main",
+      "served": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+      "error": null
+    },
+    {
+      "name": "staging",
+      "served": "780d0c58789a29f8c9a2ae676289b4945ebc1874",
+      "error": null
+    },
+    {
+      "name": "production",
+      "served": "d1b62eda1e9ba70d07976e477aa8f0784d87df81",
+      "error": null
+    }
+  ],
+  "queue": [
+    {
+      "id": "report-pipeline/dashboard/Q1",
+      "kind": "question",
+      "title": "Which store holds the dashboard's metrics?",
+      "why": "Q1 blocks C1 and is unanswered",
+      "loop": "report-pipeline",
+      "concerns": [
+        "report-pipeline/dashboard"
+      ],
+      "unblocks": [
+        "report-pipeline/dashboard"
+      ],
+      "waits_on": "ana",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": null,
+      "detail": {
+        "ref": "report-pipeline/dashboard/Q1",
+        "question": "Which store holds the dashboard's metrics?",
+        "options": [
+          {
+            "text": "The reports database",
+            "consequence": "Nothing new to run or back up, but queries slow the reports above one sample a minute"
+          },
+          {
+            "text": "A separate time-series store",
+            "consequence": "A sample every second, but one more service to deploy, monitor and back up"
+          }
+        ],
+        "recommendation": "The reports database",
+        "default": "The reports database, until the page needs more than one sample a minute",
+        "blocks": [
+          "C1"
+        ]
+      }
+    },
+    {
+      "id": "ship/production",
+      "kind": "ship",
+      "title": "Ship scheduler to production",
+      "why": "scheduler is merged, and production does not serve it yet",
+      "loop": "report-pipeline",
+      "concerns": [
+        "report-pipeline/scheduler"
+      ],
+      "unblocks": [
+        "report-pipeline/scheduler"
+      ],
+      "waits_on": "carla",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": "Secrets",
+      "detail": {
+        "environment": "production",
+        "manual_steps": [
+          "Set the SMTP password in production's secret store (secrets)"
+        ]
+      }
+    },
+    {
+      "id": "report-pipeline/queue/C2",
+      "kind": "proof",
+      "title": "queue's C2 needs a 10,000-job load on staging",
+      "why": "C2's latest verdict is UNPROVEN on staging: only the owner can start the load",
+      "loop": "report-pipeline",
+      "concerns": [
+        "report-pipeline/queue"
+      ],
+      "unblocks": [
+        "report-pipeline/queue"
+      ],
+      "waits_on": "ana",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": null,
+      "detail": {
+        "claim": "report-pipeline/queue/C2",
+        "environment": "staging",
+        "missing": "a 10,000-job load on staging",
+        "supplied_by": "the owner",
+        "command": "/loop-prove report-pipeline/queue staging"
+      }
+    },
+    {
+      "id": "record/report-pipeline/job-contract",
+      "kind": "record",
+      "title": "Add a Shipped note to job-contract",
+      "why": "job-contract is done and has no Shipped note",
+      "loop": "report-pipeline",
+      "concerns": [
+        "report-pipeline/job-contract"
+      ],
+      "unblocks": [],
+      "waits_on": "ana",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": null,
+      "detail": {
+        "path": "docs/loops/report-pipeline/job-contract.md",
+        "text": "Shipped to main in #3 (7c02eb4), as designed. C1 holds by CI. Learned: rejecting an unversioned payload when it is queued found two callers the tests did not cover."
+      }
+    },
+    {
+      "id": "report-pipeline/Q2",
+      "kind": "question",
+      "title": "How long are generated reports kept?",
+      "why": "Q2 is unanswered; it blocks nothing yet",
+      "loop": "report-pipeline",
+      "concerns": [],
+      "unblocks": [],
+      "waits_on": "ana",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": null,
+      "detail": {
+        "ref": "report-pipeline/Q2",
+        "question": "How long are generated reports kept?",
+        "options": [],
+        "recommendation": null,
+        "default": "90 days",
+        "blocks": []
+      }
+    }
+  ],
+  "agents_can_start": [
+    {
+      "concern": "report-pipeline/exporter",
+      "action": "build",
+      "command": "/loop-build report-pipeline/exporter"
+    },
+    {
+      "concern": "report-pipeline/queue",
+      "action": "prove",
+      "command": "/loop-prove report-pipeline/queue staging"
+    }
+  ],
+  "drift": [],
+  "missing": [],
+  "loops": [
+    {
+      "id": "report-pipeline",
+      "document": "loop.report-pipeline",
+      "concerns": [
+        "loop.report-pipeline.1"
+      ]
+    },
+    {
+      "id": "billing",
+      "document": "loop.billing",
+      "concerns": []
+    }
+  ]
+}

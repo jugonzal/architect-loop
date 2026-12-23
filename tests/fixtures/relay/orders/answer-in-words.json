@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "answer",
+  "target": "report-pipeline/Q2",
+  "choice": null,
+  "note": "Keep them for 30 days.",
+  "queued_at": "2026-10-20T14:30:00Z",
+  "state": "queued",
+  "taken_at": null,
+  "finished_at": null,
+  "result": null
+}
