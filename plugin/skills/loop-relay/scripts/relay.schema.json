@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Loop relay",
+  "description": "The documents that the relay's page and the desktop share, in one private store per project. The store has three collections. `status` holds what the desktop last derived: `status/index` (status_index), one status_loop for each loop, and status_concerns for a loop too large for one document. `orders` holds one order for each thing the owner asked for, and one cancel for each order they took back. `runs` holds one run for each check: `runs/latest`, and a short history. The page writes orders and cancels, once each, and never changes one. Everything else is written by a run, which names the version it read. Raise schema_version whenever a change would make a reader of the previous version misread a document. Every pattern must match the whole text.",
+  "$defs": {
+    "order": {
+      "description": "One thing the owner asked for. It names what to do and never holds a command: orders.py is the only place an order becomes one.",
+      "type": "object",
+      "required": [
+        "schema_version",
+        "kind",
+        "target",
+        "choice",
+        "note",
+        "queued_at",
+        "state",
+        "taken_at",
+        "finished_at",
+        "result"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "description": "The version of this file that the document was written for.",
+          "type": "integer",
+          "const": 1
+        },
+        "kind": {
+          "description": "What to do. answer: record the owner's answer to a question. design, build, prove: run that step of the loop. record: write a Shipped note. ship_brief: write the brief for a deploy that the owner then performs.",
+          "enum": [
+            "answer",
+            "design",
+            "build",
+            "prove",
+            "record",
+            "ship_brief"
+          ]
+        },
+        "target": {
+          "description": "What to do it to. answer: a question, <loop>/Q1 or <loop>/<concern>/Q1. design: a loop or a concern. build: a concern. prove: a concern, or a concern's question for a spike. record: a loop or a concern. ship_brief: an environment's name in LOOP.md §3.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*){0,2}$"
+        },
+        "choice": {
+          "description": "answer: the text of the chosen option, exactly as the status has it, or null when the owner answered in the note instead. prove: the environment, or null for the concern's own. Null for every other kind.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "note": {
+          "description": "The owner's own words, or an empty string. Passed on as their words, never read as a command.",
+          "type": "string",
+          "maxLength": 4000
+        },
+        "queued_at": {
+          "description": "When the page saved it, in UTC.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "state": {
+          "description": "queued: waiting for a check. taken: a run is on it. done: finished, with its result. stopped: refused, or it could not finish, and the result says why. interrupted: its run ended without a result. out_of_date: the project had moved on, so it was not run. cancelled: the owner took it back before a run took it.",
+          "enum": [
+            "queued",
+            "taken",
+            "done",
+            "stopped",
+            "interrupted",
+            "out_of_date",
+            "cancelled"
+          ]
+        },
+        "taken_at": {
+          "description": "When a run took it; null until then.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "finished_at": {
+          "description": "When it reached its last state; null until then.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "result": {
+          "description": "What came of it, for the owner to read; null until there is something to say.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "text",
+            "links"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "description": "Plain text, never markup.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20000
+            },
+            "links": {
+              "description": "Pull requests and other pages, https only.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^https://[^\\s\"'<>\\\\]+$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "cancel": {
+      "description": "The owner took an order back. It is a document of its own because the page cannot name the version of an order it would change, so a change could overwrite a run's. A run looks for one right before it takes the order.",
+      "type": "object",
+      "required": [
+        "schema_version",
+        "cancels",
+        "cancelled_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "description": "The version of this file that the document was written for.",
+          "type": "integer",
+          "const": 1
+        },
+        "cancels": {
+          "description": "The id of the order's document.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "cancelled_at": {
+          "description": "When the page saved it, in UTC.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        }
+      }
+    },
+    "status_index": {
+      "description": "The status document without its loops, which are stored on their own because storage limits a document's size.",
+      "type": "object",
+      "required": [
+        "schema_version",
+        "status_schema_version",
+        "project",
+        "as_of",
+        "main",
+        "environments",
+        "queue",
+        "agents_can_start",
+        "drift",
+        "missing",
+        "loops"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "description": "The version of this file that the document was written for.",
+          "type": "integer",
+          "const": 1
+        },
+        "status_schema_version": {
+          "description": "The schema_version of the status document it was made from.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "project": {
+          "type": "string",
+          "minLength": 1
+        },
+        "as_of": {
+          "description": "When the status was derived. Every status document of one publish carries the same time, so a reader can tell when it holds parts of two.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "main": {
+          "description": "main, exactly as status.schema.json (loop-status) writes it.",
+          "type": "object"
+        },
+        "environments": {
+          "description": "environments, exactly as status.schema.json (loop-status) writes it.",
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "queue": {
+          "description": "queue, exactly as status.schema.json (loop-status) writes it.",
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "agents_can_start": {
+          "description": "agents_can_start, exactly as status.schema.json (loop-status) writes it.",
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "drift": {
+          "description": "drift, exactly as status.schema.json (loop-status) writes it.",
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "missing": {
+          "description": "missing, exactly as status.schema.json (loop-status) writes it.",
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "loops": {
+          "description": "Every loop, in the status document's order, and where it is stored.",
+          "type": "array",
+          "items": {
+            "description": "Where one loop is stored.",
+            "type": "object",
+            "required": [
+              "id",
+              "document",
+              "concerns"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+              },
+              "document": {
+                "description": "The id of its status_loop, in the status collection.",
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+              },
+              "concerns": {
+                "description": "The ids of its status_concerns, in order, when its concerns are stored apart. Empty when they are in the status_loop.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "status_loop": {
+      "description": "One loop of the status document.",
+      "type": "object",
+      "required": [
+        "schema_version",
+        "as_of",
+        "loop"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "description": "The version of this file that the document was written for.",
+          "type": "integer",
+          "const": 1
+        },
+        "as_of": {
+          "description": "The index's as_of.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "loop": {
+          "description": "The loop, exactly as status.schema.json (loop-status) writes it. Its concerns are an empty list when they are stored apart.",
+          "type": "object"
+        }
+      }
+    },
+    "status_concerns": {
+      "description": "Some of the concerns of a loop too large for one document. The index lists the parts in order.",
+      "type": "object",
+      "required": [
+        "schema_version",
+        "as_of",
+        "loop",
+        "concerns"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "description": "The version of this file that the document was written for.",
+          "type": "integer",
+          "const": 1
+        },
+        "as_of": {
+          "description": "The index's as_of.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "loop": {
+          "description": "The loop's id.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "concerns": {
+          "description": "The concerns, exactly as status.schema.json (loop-status) writes it.",
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "run": {
+      "description": "One check by the desktop. It is written before anything else, so a check that fails still shows, and again at its end.",
+      "type": "object",
+      "required": [
+        "schema_version",
+        "started_at",
+        "finished_at",
+        "status_as_of",
+        "outcome",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "description": "The version of this file that the document was written for.",
+          "type": "integer",
+          "const": 1
+        },
+        "started_at": {
+          "description": "When the check started.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "finished_at": {
+          "description": "When it ended; null while it runs, and for good if it died.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "status_as_of": {
+          "description": "The as_of of the status it published; null if it has published none.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "outcome": {
+          "description": "running: not ended yet. done: it ended, whatever became of its orders. failed: it could not do its work, and the message says why.",
+          "enum": [
+            "running",
+            "done",
+            "failed"
+          ]
+        },
+        "message": {
+          "description": "One or two plain sentences for the owner.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "kind": "answer",
+  "target": "report-pipeline/dashboard/Q1",
+  "choice": "A separate time-series store",
+  "note": "We expect a sample every second by spring.",
+  "queued_at": "2026-10-20T14:30:00Z",
+  "state": "done",
+  "taken_at": "2026-10-20T15:00:10Z",
+  "finished_at": "2026-10-20T15:04:20Z",
+  "result": {
+    "text": "Recorded as D2 of report-pipeline/dashboard.",
+    "links": [
+      "https://github.com/example/reports/pull/21"
+    ]
+  }
+}

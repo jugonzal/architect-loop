@@ -1,0 +1,565 @@
+{
+  "schema_version": 1,
+  "project": "example/reports",
+  "as_of": "2026-10-20T15:00:00Z",
+  "main": {
+    "branch": "main",
+    "sha": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+    "ci": "success"
+  },
+  "environments": [
+    {
+      "name": "main",
+      "served": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+      "error": null
+    },
+    {
+      "name": "staging",
+      "served": "780d0c58789a29f8c9a2ae676289b4945ebc1874",
+      "error": null
+    },
+    {
+      "name": "production",
+      "served": "d1b62eda1e9ba70d07976e477aa8f0784d87df81",
+      "error": null
+    }
+  ],
+  "loops": [
+    {
+      "id": "report-pipeline",
+      "title": "Reports are generated in the background and emailed when ready",
+      "path": "docs/loops/report-pipeline/README.md",
+      "state": "active",
+      "reason": "Its concerns have linked work, and not every one is done",
+      "next": null,
+      "owner": "ana",
+      "members": [
+        "ana",
+        "ben"
+      ],
+      "goals": [
+        {
+          "id": "G1",
+          "text": "A report requested at 09:00 arrives by 09:05. Prove: 20 timed requests on production.",
+          "struck": false,
+          "evidence": [],
+          "current_holds": false
+        }
+      ],
+      "concerns": [
+        {
+          "id": "job-contract",
+          "title": "Every report job carries a versioned payload",
+          "path": "docs/loops/report-pipeline/job-contract.md",
+          "contract": {
+            "needs": [],
+            "touches": [
+              "src/jobs/contract.py",
+              "tests/test_contract.py"
+            ],
+            "effects": [],
+            "ships_to": "main",
+            "prs": [],
+            "parked": null
+          },
+          "claims": [
+            {
+              "id": "C1",
+              "text": "A job payload without a version is rejected before it is queued. Prove: unit tests, in CI on main.",
+              "struck": false,
+              "evidence": [
+                {
+                  "date": "2026-10-12",
+                  "verdict": "HOLDS",
+                  "rung": 5,
+                  "environment": "main",
+                  "commit": "7c02eb4",
+                  "text": "check run on 7c02eb4 green: test_contract, 12 tests"
+                }
+              ],
+              "current_holds": true
+            }
+          ],
+          "state": "done",
+          "reason": "Every claim has a current HOLDS on main: C1 holds by CI, which is green on dca84f4",
+          "next": null,
+          "inputs": {
+            "main": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+            "served": {
+              "environment": "main",
+              "commit": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+              "error": null,
+              "serves": true
+            },
+            "prs": [
+              {
+                "repository": "example/reports",
+                "number": 3,
+                "url": "https://github.com/example/reports/pull/3",
+                "title": "Reject a report job whose payload has no version",
+                "head": "report-pipeline/job-contract",
+                "base": "main",
+                "state": "merged",
+                "draft": false,
+                "merge_commit": "7c02eb4ee28d3ff34e0dba0fd7a72b29f0631f08",
+                "on_main": true,
+                "checks": "success"
+              }
+            ],
+            "commits": [
+              "7c02eb4ee28d3ff34e0dba0fd7a72b29f0631f08"
+            ],
+            "branch": {
+              "name": "report-pipeline/job-contract",
+              "exists": false
+            }
+          }
+        },
+        {
+          "id": "queue",
+          "title": "Jobs wait in a durable queue and survive a restart",
+          "path": "docs/loops/report-pipeline/queue.md",
+          "contract": {
+            "needs": [
+              "job-contract"
+            ],
+            "touches": [
+              "src/queue/"
+            ],
+            "effects": [],
+            "ships_to": "staging",
+            "prs": [],
+            "parked": null
+          },
+          "claims": [
+            {
+              "id": "C1",
+              "text": "A job queued before a restart runs after it. Prove: restart the queue with jobs pending, on staging.",
+              "struck": false,
+              "evidence": [
+                {
+                  "date": "2026-10-15",
+                  "verdict": "HOLDS",
+                  "rung": 1,
+                  "environment": "staging",
+                  "commit": "780d0c5",
+                  "text": "restarted the queue with 50 jobs pending; all 50 ran"
+                }
+              ],
+              "current_holds": true
+            },
+            {
+              "id": "C2",
+              "text": "10,000 queued jobs drain in under 10 minutes. Prove: a load run, on staging.",
+              "struck": false,
+              "evidence": [
+                {
+                  "date": "2026-10-16",
+                  "verdict": "UNPROVEN",
+                  "rung": 1,
+                  "environment": "staging",
+                  "commit": "780d0c5",
+                  "text": "needs a 10,000-job load on staging, which only the owner can start"
+                }
+              ],
+              "current_holds": false
+            }
+          ],
+          "state": "shipped",
+          "reason": "staging serves its work (307f81e is an ancestor of 780d0c5), and C2 has no current HOLDS there",
+          "next": "/loop-prove report-pipeline/queue staging",
+          "inputs": {
+            "main": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+            "served": {
+              "environment": "staging",
+              "commit": "780d0c58789a29f8c9a2ae676289b4945ebc1874",
+              "error": null,
+              "serves": true
+            },
+            "prs": [
+              {
+                "repository": "example/reports",
+                "number": 5,
+                "url": "https://github.com/example/reports/pull/5",
+                "title": "Keep queued jobs across a restart",
+                "head": "report-pipeline/queue",
+                "base": "main",
+                "state": "merged",
+                "draft": false,
+                "merge_commit": "307f81efe75a29f2e5460322d2756daa3aecf578",
+                "on_main": true,
+                "checks": "success"
+              }
+            ],
+            "commits": [
+              "307f81efe75a29f2e5460322d2756daa3aecf578"
+            ],
+            "branch": {
+              "name": "report-pipeline/queue",
+              "exists": false
+            }
+          }
+        },
+        {
+          "id": "scheduler",
+          "title": "Reports scheduled for a time are queued at that time",
+          "path": "docs/loops/report-pipeline/scheduler.md",
+          "contract": {
+            "needs": [
+              "queue"
+            ],
+            "touches": [
+              "src/scheduler/"
+            ],
+            "effects": [
+              "the SMTP password in production's secret store (secrets)"
+            ],
+            "ships_to": "production",
+            "prs": [],
+            "parked": null
+          },
+          "claims": [
+            {
+              "id": "C1",
+              "text": "A report scheduled for 09:00 is queued between 09:00 and 09:01. Prove: 20 schedules, on staging and production.",
+              "struck": false,
+              "evidence": [
+                {
+                  "date": "2026-10-19",
+                  "verdict": "HOLDS",
+                  "rung": 1,
+                  "environment": "staging",
+                  "commit": "780d0c5",
+                  "text": "20 of 20 schedules queued within 40 s of their time"
+                }
+              ],
+              "current_holds": false
+            }
+          ],
+          "state": "merged",
+          "reason": "Its work is on main (93f049a), and production serves d1b62ed, which does not include it",
+          "next": "/loop-ship production",
+          "inputs": {
+            "main": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+            "served": {
+              "environment": "production",
+              "commit": "d1b62eda1e9ba70d07976e477aa8f0784d87df81",
+              "error": null,
+              "serves": false
+            },
+            "prs": [
+              {
+                "repository": "example/reports",
+                "number": 9,
+                "url": "https://github.com/example/reports/pull/9",
+                "title": "Queue scheduled reports at their time",
+                "head": "report-pipeline/scheduler",
+                "base": "main",
+                "state": "merged",
+                "draft": false,
+                "merge_commit": "93f049a0c408fa70a2b199f835e8a4e6e02f9352",
+                "on_main": true,
+                "checks": "success"
+              }
+            ],
+            "commits": [
+              "93f049a0c408fa70a2b199f835e8a4e6e02f9352"
+            ],
+            "branch": {
+              "name": "report-pipeline/scheduler",
+              "exists": false
+            }
+          }
+        },
+        {
+          "id": "exporter",
+          "title": "Reports can be exported as CSV",
+          "path": "docs/loops/report-pipeline/exporter.md",
+          "contract": {
+            "needs": [
+              "job-contract"
+            ],
+            "touches": [
+              "src/export/"
+            ],
+            "effects": [],
+            "ships_to": "production",
+            "prs": [],
+            "parked": null
+          },
+          "claims": [
+            {
+              "id": "C1",
+              "text": "Every report has a CSV export with the same rows as its PDF. Prove: 20 reports, on production.",
+              "struck": false,
+              "evidence": [],
+              "current_holds": false
+            }
+          ],
+          "state": "ready",
+          "reason": "Nothing is built yet: no linked pull request, no report-pipeline/exporter branch, no commit with its trailer; job-contract, which it needs, is done",
+          "next": "/loop-build report-pipeline/exporter",
+          "inputs": {
+            "main": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+            "served": {
+              "environment": "production",
+              "commit": "d1b62eda1e9ba70d07976e477aa8f0784d87df81",
+              "error": null,
+              "serves": false
+            },
+            "prs": [],
+            "commits": [],
+            "branch": {
+              "name": "report-pipeline/exporter",
+              "exists": false
+            }
+          }
+        },
+        {
+          "id": "dashboard",
+          "title": "Operators see queue depth and failures on one page",
+          "path": "docs/loops/report-pipeline/dashboard.md",
+          "contract": {
+            "needs": [
+              "queue"
+            ],
+            "touches": [
+              "src/dashboard/"
+            ],
+            "effects": [],
+            "ships_to": "production",
+            "prs": [],
+            "parked": null
+          },
+          "claims": [
+            {
+              "id": "C1",
+              "text": "The queue depth shown is never more than 30 s old. Prove: a timed check, on production.",
+              "struck": false,
+              "evidence": [],
+              "current_holds": false
+            }
+          ],
+          "state": "open",
+          "reason": "Q1 (which store holds the metrics?) blocks C1 and is unanswered",
+          "next": "/loop-design report-pipeline/dashboard",
+          "inputs": {
+            "main": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+            "served": {
+              "environment": "production",
+              "commit": "d1b62eda1e9ba70d07976e477aa8f0784d87df81",
+              "error": null,
+              "serves": false
+            },
+            "prs": [],
+            "commits": [],
+            "branch": {
+              "name": "report-pipeline/dashboard",
+              "exists": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "billing",
+      "title": "Customers pay for reports by usage",
+      "path": "docs/loops/billing/README.md",
+      "state": "parked",
+      "reason": "Its README has parked: D2, until the pricing review is published",
+      "next": null,
+      "goals": [],
+      "concerns": [
+        {
+          "id": "invoices",
+          "title": "Each customer gets a monthly invoice for the reports they ran",
+          "path": "docs/loops/billing/invoices.md",
+          "contract": {
+            "needs": [],
+            "touches": [
+              "src/billing/"
+            ],
+            "effects": [
+              "prices and the payment provider's settings (money)"
+            ],
+            "ships_to": "production",
+            "prs": [],
+            "parked": "D1"
+          },
+          "claims": [
+            {
+              "id": "C1",
+              "text": "An invoice lists every report the customer ran that month. Prove: one month of real usage, on production.",
+              "struck": false,
+              "evidence": [],
+              "current_holds": false
+            }
+          ],
+          "state": "parked",
+          "reason": "Front matter has parked: D1",
+          "next": "Nothing until D1's condition holds: the pricing review is published",
+          "inputs": {
+            "main": "dca84f408e1eca9424246c07e9f19d0daf59382a",
+            "served": {
+              "environment": "production",
+              "commit": "d1b62eda1e9ba70d07976e477aa8f0784d87df81",
+              "error": null,
+              "serves": false
+            },
+            "prs": [],
+            "commits": []
+          }
+        }
+      ]
+    }
+  ],
+  "queue": [
+    {
+      "id": "report-pipeline/dashboard/Q1",
+      "kind": "question",
+      "title": "Which store holds the dashboard's metrics?",
+      "why": "Q1 blocks C1 and is unanswered",
+      "loop": "report-pipeline",
+      "concerns": [
+        "report-pipeline/dashboard"
+      ],
+      "unblocks": [
+        "report-pipeline/dashboard"
+      ],
+      "waits_on": "ana",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": null,
+      "detail": {
+        "ref": "report-pipeline/dashboard/Q1",
+        "question": "Which store holds the dashboard's metrics?",
+        "options": [
+          {
+            "text": "The reports database",
+            "consequence": "Nothing new to run or back up, but queries slow the reports above one sample a minute"
+          },
+          {
+            "text": "A separate time-series store",
+            "consequence": "A sample every second, but one more service to deploy, monitor and back up"
+          }
+        ],
+        "recommendation": "The reports database",
+        "default": "The reports database, until the page needs more than one sample a minute",
+        "blocks": [
+          "C1"
+        ]
+      }
+    },
+    {
+      "id": "ship/production",
+      "kind": "ship",
+      "title": "Ship scheduler to production",
+      "why": "scheduler is merged, and production does not serve it yet",
+      "loop": "report-pipeline",
+      "concerns": [
+        "report-pipeline/scheduler"
+      ],
+      "unblocks": [
+        "report-pipeline/scheduler"
+      ],
+      "waits_on": "carla",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": "Secrets",
+      "detail": {
+        "environment": "production",
+        "manual_steps": [
+          "Set the SMTP password in production's secret store (secrets)"
+        ]
+      }
+    },
+    {
+      "id": "report-pipeline/queue/C2",
+      "kind": "proof",
+      "title": "queue's C2 needs a 10,000-job load on staging",
+      "why": "C2's latest verdict is UNPROVEN on staging: only the owner can start the load",
+      "loop": "report-pipeline",
+      "concerns": [
+        "report-pipeline/queue"
+      ],
+      "unblocks": [
+        "report-pipeline/queue"
+      ],
+      "waits_on": "ana",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": null,
+      "detail": {
+        "claim": "report-pipeline/queue/C2",
+        "environment": "staging",
+        "missing": "a 10,000-job load on staging",
+        "supplied_by": "the owner",
+        "command": "/loop-prove report-pipeline/queue staging"
+      }
+    },
+    {
+      "id": "record/report-pipeline/job-contract",
+      "kind": "record",
+      "title": "Add a Shipped note to job-contract",
+      "why": "job-contract is done and has no Shipped note",
+      "loop": "report-pipeline",
+      "concerns": [
+        "report-pipeline/job-contract"
+      ],
+      "unblocks": [],
+      "waits_on": "ana",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": null,
+      "detail": {
+        "path": "docs/loops/report-pipeline/job-contract.md",
+        "text": "Shipped to main in #3 (7c02eb4), as designed. C1 holds by CI. Learned: rejecting an unversioned payload when it is queued found two callers the tests did not cover."
+      }
+    },
+    {
+      "id": "report-pipeline/Q2",
+      "kind": "question",
+      "title": "How long are generated reports kept?",
+      "why": "Q2 is unanswered; it blocks nothing yet",
+      "loop": "report-pipeline",
+      "concerns": [],
+      "unblocks": [],
+      "waits_on": "ana",
+      "visible_to": [
+        "ana",
+        "ben"
+      ],
+      "gate": null,
+      "detail": {
+        "ref": "report-pipeline/Q2",
+        "question": "How long are generated reports kept?",
+        "options": [],
+        "recommendation": null,
+        "default": "90 days",
+        "blocks": []
+      }
+    }
+  ],
+  "agents_can_start": [
+    {
+      "concern": "report-pipeline/exporter",
+      "action": "build",
+      "command": "/loop-build report-pipeline/exporter"
+    },
+    {
+      "concern": "report-pipeline/queue",
+      "action": "prove",
+      "command": "/loop-prove report-pipeline/queue staging"
+    }
+  ],
+  "drift": [],
+  "missing": []
+}
