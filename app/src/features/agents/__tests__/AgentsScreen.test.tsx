@@ -6,6 +6,7 @@
 // them the sponsor.
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { createSignedInFetch } from '../../../api/fetch';
 import { createRunnerClient, type RunnerClient, type Session } from '../../../api/runner.gen';
@@ -14,6 +15,11 @@ import { createFixtureStatusClient } from '../../../api/statusFixtures';
 import { AgentsScreen, BUDGET_NOTE, NO_STATUS_SERVICE_MESSAGE } from '../AgentsScreen';
 import { REFRESH_MS } from '../sessions';
 import { FAKE_RELEASE, fakeRunner, RUNNER_URL, session, type FakeRunnerOptions } from './fakeRunner';
+
+// react-native loads each component when it is first read, not when it is imported. Read the screen's here, while the
+// file loads, or the first test pays for it inside its 5 second timeout: with a cold jest cache, as in CI, transforming
+// ScrollView's modules alone takes seconds, and a first test that times out fails every test after it.
+void [ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, View];
 
 const NOW = Date.parse('2026-10-24T12:00:00Z');
 
