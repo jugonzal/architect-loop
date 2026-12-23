@@ -4,7 +4,7 @@
 The test puts a `gh` shim first on PATH that runs this file. It answers only the calls loop_status.py and
 check_loop_pr.sh make, from the JSON state in $FAKE_GH_STATE, and appends every call to $FAKE_GH_LOG:
 
-    gh pr list --repo R --state all --limit N --json FIELDS
+    gh api graphql -f query=Q -f owner=O -f name=N -F first=N [-f after=CURSOR]      (Q lists pull requests)
     gh pr view N [--repo R] --json FIELDS [--jq .field]      (R from GH_REPO when --repo is absent)
     gh run list --repo R --commit SHA [--limit N] --json FIELDS
     gh api repos/R --jq .default_branch
@@ -12,7 +12,8 @@ check_loop_pr.sh make, from the JSON state in $FAKE_GH_STATE, and appends every 
 
 The state is {"authenticated": bool, "repositories": {R: {"pull_requests": [...], "runs": {sha: [...]},
 "default_branch": "main", "on_main": [sha, ...]}}}. With "authenticated": false every call fails the way gh does
-when it has no token. Anything else exits 1, so a call the tests did not expect shows up as a failure.
+when it has no token. With "graphql_max_first": N, a page of more than N pull requests fails with the 502 GitHub
+answers when a request takes it too long; 0 fails every page. Anything else exits 1, so a call the tests did not expect shows up as a failure.
 """
 
 import json
@@ -59,6 +60,14 @@ def pick(item, fields):
     return {f: item.get(f) for f in fields.split(",")}
 
 
+def graphql_node(item):
+    """A pull request in gh's shape, as GitHub's GraphQL API nests it."""
+    node = dict(item, files={"nodes": item["files"]})
+    node["commits"] = {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {
+        "nodes": node.pop("statusCheckRollup")}}}}]}
+    return node
+
+
 def main(argv):
     with open(os.environ["FAKE_GH_STATE"], encoding="utf-8") as f:
         state = json.load(f)
@@ -76,13 +85,19 @@ def main(argv):
             return None
         return repos[name]
 
-    if rest[:2] == ["pr", "list"]:
-        r = repo(opts.get("repo"))
+    if rest[:2] == ["api", "graphql"]:
+        given = dict(a.split("=", 1) for flag, a in zip(argv, argv[1:]) if flag in ("-f", "-F"))
+        first, start = int(given["first"]), int(given.get("after", 0))
+        if first > state.get("graphql_max_first", 100):
+            sys.stderr.write("gh: HTTP 502\n")
+            return 1
+        r = repo("%s/%s" % (given["owner"], given["name"]))
         if r is None:
             return 1
-        limit = int(opts.get("limit", 30))
-        items = sorted(r.get("pull_requests", []), key=lambda p: -p["number"])[:limit]
-        return emit([pick(p, opts["json"]) for p in items])
+        items = sorted(r.get("pull_requests", []), key=lambda p: -p["number"])
+        nodes = [graphql_node(p) for p in items[start:start + first]]
+        return emit({"data": {"repository": {"pullRequests": {
+            "nodes": nodes, "pageInfo": {"hasNextPage": start + first < len(items), "endCursor": str(start + first)}}}}})
     if rest[:2] == ["pr", "view"] and len(rest) == 3:
         r = repo(opts.get("repo") or os.environ.get("GH_REPO"))
         if r is None:

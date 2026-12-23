@@ -53,9 +53,14 @@ If the script cannot run, gather the same facts with the commands below and appl
      `LOOP.md` are read as they are on that commit, never from the working tree.
    - For each environment in `LOOP.md` §3 that agents may read, its served commit, using its command. If the
      command fails or is missing, the environment's state is *unknown*. Say so, and never guess.
-   - Pull requests, in one call: `gh pr list --state all --limit 300 --json number,title,headRefName,baseRefName,state,isDraft,mergeCommit,body,url,statusCheckRollup,files`.
-     Repeat for any other repository named in a `touches` or `prs` entry, and fetch any PR listed in a `prs`
-     entry that the list did not return with `gh pr view <n> --json <same fields>`.
+   - Pull requests, the newest 300 in every state: `gh api graphql`, 50 a page. A page that GitHub fails to answer
+     (a 5xx or a timeout) is asked for again up to three times, at half the size each time; if it still fails, the
+     whole list is unreadable. Repeat for any other repository named in a `touches` or `prs` entry, and fetch any PR
+     listed in a `prs` entry that the list did not return with `gh pr view <n> --json <the fields below>`. By hand,
+     never ask for every field at once, because GitHub often answers that with a 502. Run
+     `gh pr list --state all --limit 300 --json <fields>` three times and join the answers by number: with
+     `number,title,headRefName,baseRefName,state,isDraft,mergeCommit,body,url`, with `number,files`, and with
+     `number,statusCheckRollup`.
    - Commits on main that carry a trailer: `git log origin/<main> --format='%H%x09%(trailers:key=Concern,valueonly,separator=%x2C)'`.
    - CI for the main branch's head, from `LOOP.md` §4 or `gh run list --commit <sha>`.
    - The answers to the questions steps 3, 4 and 8 ask of git: `git merge-base --is-ancestor`,
@@ -63,7 +68,9 @@ If the script cannot run, gather the same facts with the commands below and appl
      `gh api repos/<owner>/<repo>/compare/<a>...<b>`.
    - For each open loop-document PR, `scripts/check_loop_pr.sh` run on its head in a throwaway clone.
 
-   A fact that cannot be read is kept with its error, so whatever depends on it derives as `unknown`.
+   A fact that cannot be read is kept with its error, so whatever depends on it derives as `unknown`. When
+   pull requests cannot be read, the next step follows the error: wait and run again when GitHub or the network
+   failed, and sign in to `gh` otherwise.
 
 2. **Read every loop.** Each folder in `docs/loops/` is a loop: `README.md` plus one file per concern. Parse
    each README's front matter (`owner:`, the loop's one owner, and `members:`, the others who see its items, each
