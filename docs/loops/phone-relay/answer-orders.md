@@ -55,4 +55,6 @@ Rollback: revert the PR, which restores `loop-design`'s rule. Decisions already 
 
 ## Evidence
 
+- 2026-12-22 · Q1 · HOLDS · rung 1 · local @898d7bdb · Auto mode as it is was enough: one scheduled desktop run, with no allowed commands added in the user settings, recorded an answer queued from a phone as `sandbox/design-target` D2 through `/loop-design`, then committed, pushed, opened PR #186, waited for its checks and merged it, in 4.5 minutes (00:41:20Z to 00:45:45Z) with no refusal and no prompt. One run of a one-line decision, so a longer or gated one is untested. The other two set-ups were not tried. No API key was set in the environment or the user settings, but plan usage was not measured before and after, so whether a run counts against the Claude plan is still not shown directly
+
 ## Shipped
