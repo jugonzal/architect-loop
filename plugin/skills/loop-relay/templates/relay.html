@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loop relay</title>
+<meta name="claude:search" content="A private inbox for one software project. Its owner reads what the project's loops need from them, answers questions, queues work for their own desktop, and reads what came of it. A steel header says when the desktop last checked in, above cards with large buttons. Also: approval queue, decision inbox, remote control.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- What this page needs declared when it is published: storage that only its owner reads and writes. -->
+<script type="application/json" id="capabilities">{"db": {"rules": [{"path": "", "read": "owner", "write": "owner"}]}}</script>
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#16191c);--panel:light-dark(#d5dbe0,#262c31);--ink:light-dark(#101315,#f1f3f4);
+  --soft:light-dark(#454e55,#b3bcc3);--line:light-dark(#aab3ba,#4a545c);--card:light-dark(#f3f5f6,#1f2428);
+  --alarm:light-dark(#c01d0f,#ff9384);--alarm-bg:light-dark(#c01d0f,#5e1a12);--alarm-ink:light-dark(#fff,#ffe6e1);
+  --focus:light-dark(#0b57d0,#8ab8ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Roboto,"Segoe UI",sans-serif;
+  overflow-x:clip;overflow-wrap:anywhere}
+header,main,nav{padding-inline:max(16px,calc(50vw - 360px))}
+header{background:var(--panel);padding-block:20px 18px}
+h1,h2,h3,p,ul{margin:0}
+h1{font-size:16px;font-weight:600}
+#seen{font-size:34px;line-height:1.1;font-weight:650;letter-spacing:-.02em;margin-block:10px 8px}
+#seen.alarm{color:var(--alarm)}
+#asof{color:var(--soft);font-size:14px;margin-top:8px}
+nav{position:sticky;top:0;z-index:1;display:flex;gap:8px;background:var(--bg);border-bottom:1px solid var(--line)}
+nav a{flex:1;display:flex;align-items:center;justify-content:center;min-height:52px;color:var(--ink);font-size:15px;
+  font-weight:600;text-decoration:none}
+nav b{margin-inline-start:6px;font-weight:650;color:var(--soft)}
+#notices>p{background:var(--alarm-bg);color:var(--alarm-ink);padding:12px max(16px,calc(50vw - 360px));font-weight:550}
+#notices>p+p{border-top:1px solid var(--alarm-ink)}
+section{padding-block:28px 8px}
+h2{font-size:24px;line-height:1.15;letter-spacing:-.01em;margin-bottom:12px}
+.empty,.why,.meta{color:var(--soft)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.card>*+*,.head>*+*,.form>*+*,.state>*+*{margin-top:10px}
+.meta{font-size:14px}
+.meta b{color:var(--ink)}
+h3{font-size:19px;line-height:1.3;font-weight:650}
+.head>.meta+h3{margin-top:4px}
+ul{padding-inline-start:20px}
+.pre{white-space:pre-wrap}
+code{font:14px/1.5 ui-monospace,Menlo,Consolas,monospace}
+summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600;text-decoration:underline;
+  text-underline-offset:3px}
+a.go{display:flex;align-items:center;min-height:48px;color:var(--ink);font-weight:600;text-underline-offset:3px}
+fieldset{border:0;margin:0;padding:0}
+legend{padding:0;font-weight:600;margin-bottom:8px}
+.opt{display:grid;grid-template-columns:24px 1fr;gap:12px;align-items:start;padding:12px;min-height:48px;
+  border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer}
+.opt+.opt{margin-top:8px}
+.opt:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.opt input{width:22px;height:22px;margin:1px 0 0;accent-color:var(--ink)}
+.opt b{display:block;font-weight:600}
+.opt small{display:block;font-size:15px;color:var(--soft)}
+.opt i{display:inline-block;font-style:normal;font-size:13px;font-weight:600;background:var(--ink);color:var(--bg);
+  border-radius:4px;padding:1px 7px;margin-bottom:4px}
+.note{display:block;font-weight:600}
+textarea{display:block;width:100%;min-height:96px;margin-top:6px;padding:12px;font:inherit;font-weight:400;line-height:1.45;
+  color:var(--ink);background:var(--bg);border:1px solid var(--soft);border-radius:8px;resize:vertical;
+  field-sizing:content}
+button{font:inherit;font-weight:600;line-height:1.2;min-height:48px;padding:12px 18px;border-radius:8px;cursor:pointer;
+  border:1px solid var(--ink);background:var(--ink);color:var(--bg)}
+.form button{width:100%}
+button.plain{background:transparent;color:var(--ink)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.error{color:var(--alarm);font-weight:600}
+.say{font-weight:600}
+.pill{font-weight:650}
+.pill.bad{color:var(--alarm)}
+@media(min-width:600px){.form button{width:auto}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="project">Loop relay</h1>
+  <p id="seen">Reading storage</p>
+  <p id="said"></p>
+  <p id="asof"></p>
+</header>
+<div id="notices" role="status"></div>
+<nav aria-label="Sections">
+  <a href="#needs">Needs you<b id="needs-n"></b></a>
+  <a href="#start">Can start<b id="start-n"></b></a>
+  <a href="#orders">Orders<b id="orders-n"></b></a>
+</nav>
+<main>
+  <section id="needs" aria-labelledby="needs-h">
+    <h2 id="needs-h">Needs you</h2>
+    <p class="empty" id="needs-empty">Waiting for the status.</p>
+    <details id="missing" hidden><summary id="missing-n"></summary><ul id="missing-list"></ul></details>
+    <div id="needs-list"></div>
+  </section>
+  <section id="start" aria-labelledby="start-h">
+    <h2 id="start-h">Can start now</h2>
+    <p class="empty" id="start-empty">Waiting for the status.</p>
+    <div id="start-list"></div>
+  </section>
+  <section id="orders" aria-labelledby="orders-h">
+    <h2 id="orders-h">Orders</h2>
+    <p class="empty" id="orders-empty">Waiting for your orders.</p>
+    <div id="orders-list"></div>
+    <button type="button" class="plain" id="older" hidden>Show older orders</button>
+  </section>
+</main>
+<script id="page">
+{
+"use strict";
+// The documents are described in scripts/relay.schema.json, and scripts/orders.py decides what becomes of an order.
+// Everything read from storage is untrusted: it reaches the page only as text nodes, and a link only through safeUrl.
+const VERSION = 1;
+const WAIT = 9000;               // Say that storage has not answered before 10 seconds have passed.
+const DAY = 86400000;
+const DEAD = DAY / 4;            // A check that has run this long has probably died.
+const NOTE_MAX = 4000;           // order.note's maxLength, counted in characters as the schema does.
+const WINDOW = 100;              // The newest orders and cancels to read.
+const SHOWN = 15;                // The newest finished orders to show at first.
+const PARTS = 50;                // Listeners for loops: storage allows 64 for each view.
+const DRAFTS = "loop-relay-drafts";
+const TARGET = /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*){0,2}$/;
+const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
+const VERBS = {answer: "Answer", design: "Design", build: "Build", prove: "Prove", record: "Record", ship_brief: "Ship brief for"};
+const STATES = {queued: "Queued", taken: "Taken", done: "Done", stopped: "Stopped", interrupted: "Interrupted",
+  out_of_date: "Out of date", cancelled: "Cancelled"};
+const LABELS = {question: "Question", review: "Pull request to review", ship: "Ready to ship", record: "Record",
+  proof: "Proof", fact: "Only you can read this", stuck: "Stuck", contradiction: "Contradicted",
+  refused_pr: "Pull request refused by its check"};
+
+const $ = id => document.getElementById(id);
+const arr = v => Array.isArray(v) ? v : [];
+const obj = v => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+// Text to show: without the control and direction characters that could hide or reorder it.
+const txt = v => typeof v === "string" ? v.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "") : "";
+const at = v => typeof v === "string" && TIME.test(v) ? Date.parse(v) : NaN;
+const now = () => new Date().toISOString();
+const when = v => isNaN(at(v)) ? "an unknown time" : new Date(at(v)).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+const count = (n, one, many) => n + " " + (n === 1 ? one : many);
+const newId = kind => kind + "-" + Date.now().toString(36) + "-" + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
+
+function ago(v) {
+  const min = Math.floor((Date.now() - at(v)) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return count(min, "minute", "minutes") + " ago";
+  if (min < 2880) return count(Math.floor(min / 60), "hour", "hours") + " ago";
+  return count(Math.floor(min / 1440), "day", "days") + " ago";
+}
+
+function safeUrl(v) {
+  if (typeof v !== "string" || !/^https:\/\/[^\s"'<>\\]+$/.test(v)) return null;
+  try {
+    const url = new URL(v);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
+function el(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+}
+function button(cls, text, run) {
+  const b = el("button", cls, text);
+  b.type = "button";
+  b.addEventListener("click", run);
+  return b;
+}
+function link(url, label) {
+  const href = safeUrl(url);
+  if (!href) return el("p", "meta", (label ? label + ": " : "") + "its address is not a safe link, so it is not shown.");
+  const a = el("a", "go", label || href.slice(8));
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+
+// --- State ---------------------------------------------------------------------------------------------------------
+
+let db = null, noDb = false, late = false, timer = null;
+let index = null, indexState = "waiting";   // waiting | none | unreadable | ready
+let run = null, runState = "waiting";
+let showAll = false;
+const sources = new Map();                  // Every listener: whether storage has confirmed what it last said.
+const parts = new Map();                    // status document id -> its data, or null when it does not exist.
+const found = {orders: [], cancels: []};    // The two windows on the orders collection.
+const jobs = new Map();                     // What this page is saving: an order by its key, a cancel by "cancel|<order id>".
+const cards = {needs: new Map(), start: new Map()};
+const orderCards = new Map();
+
+// --- Drafts: what the owner typed, kept through new data, a reload and a new version of the page --------------------
+
+let drafts = {}, kept = true;
+try { drafts = obj(JSON.parse(localStorage.getItem(DRAFTS))); } catch { kept = false; }
+function keepDrafts() {
+  try { localStorage.setItem(DRAFTS, JSON.stringify(drafts)); kept = true; } catch { kept = false; }
+}
+const project = () => index ? index.project : "";
+const draftOf = key => obj(obj(drafts[project()])[key]);
+function setDraft(key, draft) {
+  const mine = {...obj(drafts[project()])};
+  if (draft && (draft.note || draft.other || typeof draft.choice === "string")) mine[key] = draft; else delete mine[key];
+  drafts = {...drafts, [project()]: mine};
+  keepDrafts();
+}
+const hasDraft = key => Object.keys(draftOf(key)).length > 0;
+
+// --- Storage -------------------------------------------------------------------------------------------------------
+
+function watch() {
+  const waiting = !noDb && (!db || [...sources.values()].some(s => !s.live && !s.error));
+  if (!waiting) { clearTimeout(timer); timer = null; late = false; }
+  else if (timer === null) timer = setTimeout(() => { late = true; render(); }, WAIT);
+}
+
+function listen(name, ref, take) {
+  const source = {live: false, ever: false, error: "", stop: null};
+  sources.set(name, source);
+  const failed = e => { source.error = txt(obj(e).code) || "unavailable"; watch(); render(); };
+  try {
+    source.stop = ref.onSnapshot(snap => {
+      source.live = !obj(snap.metadata).fromCache;
+      source.ever = source.ever || source.live;
+      take(snap, source.live);
+      watch();
+      render();
+    }, failed);
+  } catch (e) { failed(e); }
+}
+
+function takeIndex(snap, live) {
+  if (!snap.exists) {
+    if (live) { index = null; indexState = "none"; }
+    return;
+  }
+  const d = obj(snap.data());
+  const good = d.schema_version === VERSION && d.status_schema_version === 1 && typeof d.project === "string" && !isNaN(at(d.as_of)) &&
+    ["queue", "agents_can_start", "environments", "missing", "loops"].every(f => Array.isArray(d[f]));
+  index = good ? d : null;
+  indexState = good ? "ready" : "unreadable";
+  if (!good) return;
+  const names = d.loops.flatMap(l => [obj(l).document, ...arr(obj(l).concerns)]).filter(n => typeof n === "string" && ID.test(n) && n !== "index");
+  const wanted = new Set(names.slice(0, PARTS));
+  for (const name of [...parts.keys()]) if (!wanted.has(name)) {
+    const source = sources.get(name);
+    if (source && source.stop) source.stop();
+    sources.delete(name);
+    parts.delete(name);
+  }
+  for (const name of wanted) if (!sources.has(name)) {
+    parts.set(name, undefined);
+    listen(name, db.doc("status/" + name), (s, sure) => { if (s.exists || sure) parts.set(name, s.exists ? obj(s.data()) : null); });
+  }
+}
+
+function takeOrders(which) {
+  return snap => {
+    found[which] = snap.docs.map(d => ({id: d.id, data: obj(d.data()), pending: !!obj(d.metadata).hasPendingWrites, sure: !obj(snap.metadata).fromCache}));
+    // Storage has shown what this page saved, so its own copy is no longer needed.
+    for (const [key, job] of jobs) {
+      const seen = found[which].find(d => d.id === job.id);
+      if (seen && seen.sure && !seen.pending) settle(key, job);
+    }
+  };
+}
+
+function start(got) {
+  db = got;
+  noDb = !db;
+  if (db) {
+    listen("index", db.doc("status/index"), takeIndex);
+    // Storage puts documents without the field last, so each window holds the newest of its kind first.
+    listen("orders", db.collection("orders").orderBy("queued_at", "desc").limit(WINDOW), takeOrders("orders"));
+    listen("cancels", db.collection("orders").orderBy("cancelled_at", "desc").limit(WINDOW), takeOrders("cancels"));
+    listen("run", db.doc("runs/latest"), (snap, live) => {
+      if (snap.exists || live) { run = snap.exists ? obj(snap.data()) : null; runState = "ready"; }
+    });
+  }
+  watch();
+  render();
+}
+
+// --- Orders --------------------------------------------------------------------------------------------------------
+
+const keyOf = o => [o.kind, o.target, o.kind === "prove" ? o.choice || "" : ""].join("|");
+const readable = d => d.schema_version === VERSION && Object.hasOwn(VERBS, d.kind) && typeof d.target === "string" && Object.hasOwn(STATES, d.state);
+
+// Every order, newest first, with whether the owner asked to cancel it.
+function allOrders() {
+  const docs = new Map();
+  for (const d of [...found.cancels, ...found.orders]) docs.set(d.id, d);
+  for (const job of jobs.values()) if (job.state === "saved" && !docs.has(job.id)) docs.set(job.id, {id: job.id, data: job.body, pending: false});
+  const cancelled = new Set([...docs.values()].filter(d => "cancels" in d.data && !d.pending).map(d => d.data.cancels));
+  const rest = [...docs.values()].filter(d => !("cancels" in d.data));
+  const orders = rest.filter(d => readable(d.data)).map(d => ({id: d.id, ...d.data, pending: d.pending, cancel: cancelled.has(d.id)}));
+  orders.sort((a, b) => (at(b.queued_at) || 0) - (at(a.queued_at) || 0));
+  return {orders, unreadable: rest.length - orders.length};
+}
+// A queued order that was not taken back, or one a run is on, holds its place: the same thing is not queued twice.
+const holds = o => o.state === "taken" || (o.state === "queued" && !o.cancel);
+
+function settle(key, job) {
+  if (job.state !== "saved") {
+    clearTimeout(job.timer);
+    job.state = "saved";
+    job.done();
+  }
+  if ([...found.orders, ...found.cancels].some(d => d.id === job.id)) jobs.delete(key);
+}
+
+// Save a new document, once. A failed try may still have reached storage, so trying again looks for it first, and
+// then uses a fresh id: writing the first one again could undo what a run has since written there.
+async function save(key, prefix, body, done, failed) {
+  const before = jobs.get(key);
+  if (before && before.state !== "failed") return;
+  const job = {id: before ? before.id : newId(prefix), body, done, state: "saving", slow: false, error: ""};
+  jobs.set(key, job);
+  job.timer = setTimeout(() => { job.slow = true; render(); }, WAIT);
+  render();
+  try {
+    const old = before && await db.doc("orders/" + before.id).get();
+    if (old && !old.exists && obj(old.metadata).fromCache) throw {code: "unavailable"};
+    if (!old || !old.exists) {
+      if (old) job.id = newId(prefix);
+      await db.doc("orders/" + job.id).set(body);
+    }
+    settle(key, job);
+  } catch (e) {
+    if (job.state === "saving") {
+      clearTimeout(job.timer);
+      job.state = "failed";
+      job.error = obj(e).code === "quota_exceeded" ? "Storage is full, so this was not saved."
+        : "Storage did not save this (" + (txt(obj(e).code) || "unavailable") + "). Try again.";
+      failed(job.error);
+    }
+  }
+  render();
+}
+const jobSig = job => job ? [job.state, job.slow, job.error] : null;
+const cancelOrder = id => save("cancel|" + id, "cancel", {schema_version: VERSION, cancels: id, cancelled_at: now()}, () => {}, () => {});
+
+function cancelParts(o) {
+  const job = jobs.get("cancel|" + o.id);
+  if (o.state !== "queued" || o.cancel || o.pending || (job && job.state === "saved")) return [];
+  const b = button("plain", job && job.state === "saving" ? "Asking to cancel" : "Cancel this order", () => cancelOrder(o.id));
+  b.disabled = !!job && job.state === "saving";
+  const out = [b];
+  if (job && job.slow && job.state === "saving") out.push(el("p", "error", "Storage has not answered yet, so the cancel may not be saved."));
+  if (job && job.error) out.push(el("p", "error", job.error));
+  return out;
+}
+
+// --- What each queue item and each step looks like, as plain data --------------------------------------------------
+
+const p = text => ({p: txt(text)});
+const orNull = order => typeof order.target === "string" && TARGET.test(order.target) ? order : null;
+
+function itemSpec(item, titles) {
+  item = obj(item);
+  const d = obj(item.detail), pr = obj(d.pr), kind = txt(item.kind);
+  const spec = {key: "need|" + kind + "|" + txt(item.id), label: LABELS[kind] || "Needs you", ref: txt(item.id), title: txt(item.title),
+    body: [], options: null, order: null, ask: ""};
+  const body = spec.body;
+  if (item.why && kind !== "question") body.push({...p(item.why), cls: "why"});
+  if (item.waits_on) body.push({...p("Waits on " + item.waits_on + (item.gate ? ", at the " + item.gate + " gate" : "")), cls: "meta"});
+  const unblocks = arr(item.unblocks).filter(u => typeof u === "string");
+  if (kind === "question") {
+    spec.title = txt(d.question) || spec.title;
+    const inside = txt(item.id).replace(/\/Q\d+$/, "");
+    const blocks = arr(d.blocks).map(txt).filter(Boolean).map(b => [b, titles.get(inside + "/" + b)].filter(Boolean).join(": "));
+    if (blocks.length === 1) body.push(p("Blocks " + blocks[0]));
+    else if (blocks.length) body.push(p("Blocks:"), {list: blocks});
+    else body.push(p("Blocks nothing yet"));
+    if (unblocks.length) body.push(p("An answer unblocks " + unblocks.join(", ")));
+    if (d.default) body.push(p("If nobody answers: " + d.default));
+    spec.options = arr(d.options).map(obj).filter(o => typeof o.text === "string" && o.text)
+      .map(o => ({text: o.text, consequence: txt(o.consequence), recommended: o.text === d.recommendation}));
+    spec.order = orNull({kind: "answer", target: item.id, choice: null});
+    spec.ask = "Queue this answer";
+  } else {
+    if (unblocks.length) body.push(p("Unblocks " + unblocks.join(", ")));
+    if (kind === "record") {
+      body.push(p("It would be written to " + txt(d.path) + ":"), {...p(d.text), cls: "pre"});
+      spec.order = orNull({kind: "record", target: txt(item.id).replace(/^record\//, ""), choice: null});
+      spec.ask = "Queue this record";
+    } else if (kind === "ship") {
+      const steps = arr(d.manual_steps).map(txt).filter(Boolean);
+      if (steps.length) body.push(p("Steps to do by hand:"), {list: steps});
+      body.push(p("The order asks the desktop to write a brief. The deploy itself is still made by hand."));
+      spec.order = orNull({kind: "ship_brief", target: d.environment, choice: null});
+      spec.ask = "Queue a ship brief for " + txt(d.environment);
+    } else if (kind === "proof") {
+      body.push(p("Needs " + txt(d.missing) + ", from " + txt(d.supplied_by) + "."));
+      if (typeof d.environment === "string" && d.environment)
+        spec.order = orNull({kind: "prove", target: txt(d.claim).replace(/\/C\d+$/, ""), choice: d.environment});
+      spec.ask = "Queue the proof on " + txt(d.environment);
+    } else if (kind === "review" || kind === "refused_pr") {
+      if (arr(d.failures).length) body.push({list: d.failures.map(txt)});
+      if (d.proof) body.push({more: "How it was proven", text: txt(d.proof)});
+      if (kind === "review") body.push(p("Merge it from its own page if you accept it."));
+      body.push({link: pr.url, label: "Open pull request #" + (Number.isInteger(pr.number) ? pr.number : "?")});
+    } else if (kind === "contradiction") {
+      body.push(p("It contradicts " + txt(d.contradicts)));
+      if (obj(d.evidence).text) body.push({more: "The evidence", text: txt(d.evidence.text)});
+    } else if (d.next) body.push(p("Next: " + d.next));
+  }
+  if (!spec.order && d.command) body.push({cmd: txt(d.command)});
+  return spec;
+}
+
+function startSpec(step, titles) {
+  step = obj(step);
+  const action = txt(step.action), ref = txt(step.concern);
+  const env = action === "prove" ? txt(step.command).trim().split(/\s+/).pop() || null : null;
+  const known = ["build", "prove", "design"].includes(action);
+  return {key: "start|" + action + "|" + ref + "|" + (env || ""), label: known ? VERBS[action] + (env ? " on " + env : "") : "Step", ref,
+    title: titles.get(ref) || ref, body: known ? [] : [{cmd: txt(step.command)}], options: null,
+    order: known ? orNull({kind: action, target: step.concern, choice: env}) : null,
+    ask: "Queue this " + ({build: "build", prove: "proof", design: "design"}[action] || "step")};
+}
+
+function block(b) {
+  if ("link" in b) return link(b.link, b.label);
+  if (b.list) return el("ul", "", ...b.list.map(t => el("li", "", t)));
+  if (b.more) return el("details", "", el("summary", "", b.more), el("p", "pre", b.text));
+  if (b.cmd) return el("p", "meta", "At the desktop: ", el("code", "", b.cmd));
+  return el("p", b.cls || "", b.p);
+}
+
+// --- Cards ---------------------------------------------------------------------------------------------------------
+
+// A card is built once and then updated in place. Its note is never replaced, so new data cannot take away what the
+// owner is typing, nor the keyboard.
+function makeCard(key) {
+  const id = encodeURIComponent(key);
+  const card = {key, spec: null, sig: "", gone: false, wantsNote: false};
+  card.head = el("div", "head");
+  card.options = el("fieldset", "");
+  card.note = el("textarea", "");
+  card.note.id = "note-" + id;
+  card.note.rows = 3;
+  card.noteLabel = el("span", "");
+  card.label = el("label", "note", card.noteLabel, card.note);
+  card.error = el("p", "error");
+  card.error.setAttribute("role", "alert");
+  card.ask = button("", "", () => ask(card));
+  card.add = button("plain", "Add a note", () => { card.wantsNote = true; render(); card.note.focus(); });
+  card.form = el("div", "form", card.options, card.label, card.add, card.error, card.ask);
+  card.state = el("div", "state");
+  card.say = el("p", "say");
+  card.say.tabIndex = -1;
+  card.acts = el("div", "");
+  card.state.append(card.say, card.acts);
+  card.el = el("article", "card", card.head, card.form, card.state);
+  card.note.addEventListener("input", () => {
+    setDraft(key, {...draftOf(key), note: card.note.value, title: card.spec.title});
+    problem(card, "");
+    lengthCheck(card);
+  });
+  return card;
+}
+function problem(card, text) { setText(card.error, text); card.error.hidden = !text; }
+function lengthCheck(card) {
+  const over = [...card.note.value].length - NOTE_MAX;
+  if (over > 0) problem(card, "The note is " + count(over, "character", "characters") + " too long. It can hold " + NOTE_MAX + ".");
+  return over <= 0;
+}
+
+function drawOptions(card) {
+  const spec = card.spec, draft = draftOf(card.key), id = encodeURIComponent(card.key);
+  const focused = card.options.contains(document.activeElement) ? document.activeElement.id : "";
+  const inputs = [];
+  const option = (n, pick, ...text) => {
+    const input = el("input", "");
+    input.type = "radio";
+    input.name = "option-" + id;
+    input.id = "option-" + id + "-" + n;
+    input.checked = pick.other ? !!draft.other : draft.choice === pick.choice;
+    input.addEventListener("change", () => {
+      const {choice, other, ...rest} = draftOf(card.key);
+      setDraft(card.key, {...rest, ...pick, title: card.spec.title});
+      problem(card, "");
+      lengthCheck(card);
+    });
+    inputs.push(input);
+    return el("label", "opt", input, el("span", "", ...text));
+  };
+  const list = (spec.options || []).map((o, n) => {
+    // A line separator would make the command span two lines, which orders.py refuses.
+    if (/[\x85\u2028\u2029]/.test(o.text)) return el("p", "opt", "", el("span", "", el("b", "", txt(o.text)), el("small", "", "Answer in the note to choose this one.")));
+    return option(n, {choice: o.text}, ...(o.recommended ? [el("i", "", "Recommended")] : []), el("b", "", txt(o.text)), el("small", "", o.consequence));
+  });
+  if (list.length) list.push(option("other", {other: true}, el("b", "", "Something else"), el("small", "", "Say it in the note")));
+  card.options.replaceChildren(...(list.length ? [el("legend", "", "Choose one"), ...list] : []));
+  card.options.hidden = !list.length;
+  const again = inputs.find(i => i.id === focused);
+  if (again) again.focus();
+}
+
+function updateCard(card, spec, orders) {
+  const sig = JSON.stringify(spec);
+  if (sig !== card.sig) {
+    const first = !card.sig;
+    card.sig = sig;
+    card.spec = spec;
+    const meta = el("p", "meta", el("b", "", spec.label));
+    if (spec.ref) meta.append(" ", spec.ref);
+    card.head.replaceChildren(meta, el("h3", "", spec.title), ...spec.body.map(block));
+    if (first) card.note.value = draftOf(card.key).note || "";
+    drawOptions(card);
+    setText(card.noteLabel, spec.order && spec.order.kind === "answer" ? (spec.options.length ? "Your note, or your own answer" : "Your answer") : "Your note, if you have one");
+    setText(card.ask, spec.ask);
+    problem(card, "");
+    lengthCheck(card);
+  }
+  const mine = spec.order ? orders.filter(o => keyOf(o) === keyOf(spec.order)) : [];
+  const job = spec.order && jobs.get(keyOf(spec.order));
+  const saving = !!job && job.state === "saving";
+  const held = mine.find(holds);
+  const last = held || mine[0];
+  let say = "", acts = [];
+  if (card.gone) {
+    say = "This is no longer waiting for you. What you wrote is kept here until you discard it.";
+    acts = [button("plain", "Discard what I wrote", () => { setDraft(card.key, null); card.note.value = ""; render(); })];
+  } else if (saving) say = job.slow ? "Storage has not answered yet. What you wrote is kept here. Keep this page open until it does." : "Saving";
+  else if (held && held.state === "taken") say = "The desktop took this " + when(held.taken_at) + " and is working on it.";
+  else if (held) {
+    say = held.pending ? "Saving" : "Queued " + when(held.queued_at) + (held.kind === "answer" ? ": " + (held.choice === null ? "answered in your note" : txt(held.choice)) : "") + ". The desktop takes it at its next check.";
+    acts = cancelParts(held);
+  } else if (last && last.state === "queued") say = "Cancel asked for. You can queue it again.";
+  else if (last) say = "Last order, " + when(last.queued_at) + ": " + STATES[last.state].toLowerCase() + ".";
+  const actsSig = JSON.stringify([say, card.gone, held && held.id, held && held.pending, held && jobSig(jobs.get("cancel|" + held.id))]);
+  if (actsSig !== card.actsSig) {
+    const had = card.acts.contains(document.activeElement);
+    card.actsSig = actsSig;
+    setText(card.say, say);
+    card.acts.replaceChildren(...acts);
+    card.acts.hidden = !acts.length;
+    if (had) card.say.focus();
+  }
+  card.state.hidden = !say;
+  // What was typed stays in sight even when the same thing was queued elsewhere meanwhile.
+  const form = !!spec.order && !card.gone && (!held || saving || hasDraft(card.key));
+  card.form.hidden = !(form || card.gone);
+  card.options.hidden = card.gone || !card.options.childNodes.length;
+  card.ask.hidden = card.gone;
+  const note = card.gone || card.wantsNote || !!card.note.value || (!!spec.order && spec.order.kind === "answer");
+  card.label.hidden = !note;
+  card.add.hidden = note || saving;
+  card.ask.disabled = saving || !!held;
+  card.options.disabled = saving;
+  card.note.readOnly = saving || card.gone;
+}
+
+function ask(card) {
+  const {spec, key} = card, draft = draftOf(key);
+  const source = sources.get("orders");
+  if (!spec.order || card.gone || jobs.has(keyOf(spec.order)) && jobs.get(keyOf(spec.order)).state !== "failed") return;
+  if (!source || !source.ever) return problem(card, "Your orders are not read yet, so this could be queued twice. Try again in a moment.");
+  if (allOrders().orders.some(o => keyOf(o) === keyOf(spec.order) && holds(o))) return;
+  if (!lengthCheck(card)) return;
+  let note = card.note.value.trim() ? card.note.value : "";
+  if (note.toWellFormed) note = note.toWellFormed();
+  let choice = spec.order.choice;
+  if (spec.order.kind === "answer") {
+    if (typeof draft.choice === "string") {
+      if (!spec.options.some(o => o.text === draft.choice)) return problem(card, "The option you chose is no longer offered. Choose again.");
+      choice = draft.choice;
+    } else if (!note) return problem(card, spec.options.length ? "Choose an option, or write your answer in the note." : "Write your answer first.");
+  }
+  const body = {schema_version: VERSION, kind: spec.order.kind, target: spec.order.target, choice, note, queued_at: now(),
+    state: "queued", taken_at: null, finished_at: null, result: null};
+  problem(card, "");
+  const typed = card.note.value;
+  save(keyOf(spec.order), "order", body, () => {
+    // Only what was sent is cleared: a late answer from storage must not take away what was typed since.
+    if (card.note.value === typed && draftOf(key).choice === draft.choice) {
+      setDraft(key, null);
+      card.note.value = "";
+      card.wantsNote = false;
+      drawOptions(card);
+    }
+    problem(card, "");
+    setTimeout(() => { if (!elsewhere(card)) card.say.focus({preventScroll: true}); }, 0);
+  }, error => problem(card, error + " What you wrote is still here."));
+}
+// Whether the owner has moved on, so the focus must stay where it is.
+const elsewhere = card => {
+  const a = document.activeElement;
+  return !!a && a !== document.body && (a === card.note && !card.form.hidden || !card.el.contains(a));
+};
+
+// Put the nodes in order without moving the one that has the keyboard, which would close it.
+function arrange(list, nodes) {
+  for (const old of [...list.childNodes]) if (!nodes.includes(old)) old.remove();
+  if (nodes.every((n, i) => list.childNodes[i] === n)) return;
+  const fixed = nodes.find(n => n.parentNode === list && n.contains(document.activeElement));
+  let after = !fixed;
+  for (const n of nodes) {
+    if (n === fixed) after = true;
+    else if (after) list.append(n);
+    else list.insertBefore(n, fixed);
+  }
+}
+
+function drawCards(where, specs, orders) {
+  const mine = cards[where], seen = new Set();
+  for (const spec of specs) {
+    while (seen.has(spec.key)) spec.key += "+";
+    seen.add(spec.key);
+    if (!mine.has(spec.key)) mine.set(spec.key, makeCard(spec.key));
+    const card = mine.get(spec.key);
+    card.gone = false;
+    updateCard(card, spec, orders);
+  }
+  // A card whose item has gone stays while it holds something the owner wrote, also after a reload.
+  const prefix = where === "needs" ? "need|" : "start|";
+  const lost = Object.keys(obj(drafts[project()])).filter(k => k.startsWith(prefix) && !seen.has(k) && draftOf(k).note);
+  for (const key of [...mine.keys()]) if (!seen.has(key) && !lost.includes(key)) mine.delete(key);
+  for (const key of lost) {
+    if (!mine.has(key)) mine.set(key, makeCard(key));
+    const card = mine.get(key);
+    card.gone = true;
+    updateCard(card, card.spec || {key, label: "No longer waiting", ref: "", title: txt(draftOf(key).title), body: [], options: [], order: null, ask: ""}, orders);
+  }
+  arrange($(where + "-list"), [...lost, ...seen].map(k => mine.get(k).el));
+}
+
+function orderNode(o) {
+  const head = el("p", "meta");
+  const cancelled = o.cancel && o.state === "queued";
+  const bad = ["stopped", "interrupted", "out_of_date"].includes(o.state);
+  head.append(el("b", "pill" + (bad ? " bad" : ""), o.pending ? "Saving" : cancelled ? "Cancel asked for" : STATES[o.state]), " ",
+    o.finished_at ? when(o.finished_at) : o.taken_at ? when(o.taken_at) : when(o.queued_at));
+  const kids = [head, el("h3", "", VERBS[o.kind] + " " + txt(o.target) + (o.kind === "prove" && o.choice ? " on " + txt(o.choice) : ""))];
+  if (o.kind === "answer" && o.choice) kids.push(el("p", "", txt(o.choice)));
+  if (o.note) kids.push(long("Your note", txt(o.note)));
+  if (cancelled) kids.push(el("p", "", "The next check settles it. A run may already have taken it."));
+  else if (o.cancel && ["taken", "done"].includes(o.state)) kids.push(el("p", "", "You asked to cancel this, but a run had already taken it."));
+  if (o.state === "taken") kids.push(el("p", "", "The desktop is working on it."));
+  const result = obj(o.result);
+  if (result.text) kids.push(long("Result", txt(result.text)));
+  for (const url of arr(result.links)) kids.push(link(url));
+  kids.push(...cancelParts(o));
+  return el("article", "card", ...kids);
+}
+function long(label, text) {
+  if (text.length <= 400) return el("p", "pre", el("b", "", label + ": "), text);
+  return el("details", "", el("summary", "", label), el("p", "pre", text));
+}
+
+function drawOrders(orders, unreadable) {
+  const active = orders.filter(o => o.state === "queued" || o.state === "taken"), rest = orders.filter(o => !active.includes(o));
+  const shown = [...active, ...(showAll ? rest : rest.slice(0, SHOWN))];
+  for (const o of shown) {
+    const sig = JSON.stringify([o, jobSig(jobs.get("cancel|" + o.id))]), old = orderCards.get(o.id);
+    if (old && old.sig === sig) continue;
+    const node = orderNode(o), focused = old && old.el.contains(document.activeElement);
+    if (old && old.el.parentNode) old.el.replaceWith(node);
+    orderCards.set(o.id, {sig, el: node});
+    if (focused) { node.tabIndex = -1; node.focus(); }
+  }
+  for (const id of [...orderCards.keys()]) if (!shown.some(o => o.id === id)) orderCards.delete(id);
+  arrange($("orders-list"), shown.map(o => orderCards.get(o.id).el));
+  $("older").hidden = shown.length === orders.length;
+  const source = sources.get("orders"), read = !!source && source.ever;
+  setText($("orders-n"), read ? String(active.length) : "");
+  const text = unreadable ? count(unreadable, "stored order is", "stored orders are") + " in a form this page cannot read." :
+    orders.length ? "" : read ? "You have not queued anything yet." : "Waiting for your orders.";
+  setText($("orders-empty"), text);
+  $("orders-empty").hidden = !text;
+}
+
+// --- The whole page ------------------------------------------------------------------------------------------------
+
+function mixed() {
+  const times = new Set();
+  let absent = 0;
+  for (const part of parts.values()) {
+    if (part === null) absent++;
+    else if (part && part.as_of !== index.as_of) times.add(part.as_of);
+  }
+  if (!times.size && !absent) return "";
+  return "The desktop has not finished updating this page. The lists below are from " + when(index.as_of) +
+    (times.size ? ", and some loops are from " + [...times].map(when).join(" and ") : ", and some loops are not here yet") +
+    ". If this stays, the last update stopped part-way.";
+}
+
+function drawTop() {
+  setText($("project"), index ? txt(index.project) : "Loop relay");
+  const seen = $("seen");
+  let said = "", alarm = false;
+  if (run && typeof run.outcome === "string") {
+    const last = run.finished_at || run.started_at;
+    alarm = run.outcome === "failed";
+    if (isNaN(at(last))) setText(seen, "Check-in unreadable");
+    else if (run.outcome === "running") {
+      alarm = Date.now() - at(run.started_at) > DEAD;
+      setText(seen, alarm ? "Last check did not finish" : "Checking now");
+      said = "It started " + ago(run.started_at) + ". ";
+    } else {
+      setText(seen, alarm ? "Last check failed" : "Checked in " + ago(last));
+      if (alarm) said = "The desktop checked in " + ago(last) + ". ";
+    }
+    said += txt(run.message);
+  } else if (run) setText(seen, "Check-in unreadable");
+  else setText(seen, runState === "ready" ? "Not checked in yet" : noDb || late ? "No answer from storage" : "Reading storage");
+  seen.className = alarm ? "alarm" : "";
+  setText($("said"), said);
+  setText($("asof"), index ? "Status from " + when(index.as_of) + ", " + ago(index.as_of) : "");
+
+  const notices = [], keeps = kept ? "What you type is kept on this device." : "Copy anything you typed before you close this page.";
+  const broken = [...sources.values()].find(s => s.error);
+  if (noDb) notices.push("This page cannot reach its storage here. Open it in Claude, signed in as its owner. " + keeps);
+  else if (broken) notices.push("Storage stopped answering (" + broken.error + "), so this may be out of date. Reload the page to try again. " + keeps);
+  else if (late) notices.push("Storage has not answered yet" + (index ? ", so this may be out of date" : "") + ". The page keeps trying. " + keeps);
+  if (indexState === "unreadable") notices.push("The stored status is in a form this page cannot read. The page and the installed skills may be from different releases.");
+  if (index && Date.now() - at(index.as_of) > DAY) notices.push("This status is old: it was made " + ago(index.as_of) + ". Some of it may no longer be true. The next check on the desktop updates it.");
+  if (index) { const m = mixed(); if (m) notices.push(m); }
+  const box = $("notices");
+  if (box.textContent !== notices.join("")) box.replaceChildren(...notices.map(n => el("p", "", n)));
+}
+
+// The titles of concerns and the text of claims, by reference, from the parts made with the index.
+function titlesNow() {
+  const titles = new Map();
+  for (const part of parts.values()) {
+    if (!part || part.as_of !== index.as_of) continue;
+    const whole = typeof part.loop === "string" ? {id: part.loop, concerns: part.concerns} : obj(part.loop);
+    for (const c of arr(whole.concerns).map(obj)) {
+      const ref = whole.id + "/" + c.id;
+      if (txt(c.title)) titles.set(ref, txt(c.title));
+      // A claim ends with how it is proven, which the owner does not need in order to answer.
+      for (const claim of arr(c.claims).map(obj)) if (txt(claim.text)) titles.set(ref + "/" + claim.id, txt(claim.text).replace(/ Prove:[^]*$/, ""));
+    }
+  }
+  return titles;
+}
+
+function render() {
+  drawTop();
+  const {orders, unreadable} = allOrders();
+  if (index) {
+    const titles = titlesNow();
+    drawCards("needs", index.queue.map(i => itemSpec(i, titles)), orders);
+    drawCards("start", index.agents_can_start.map(s => startSpec(s, titles)), orders);
+    setText($("needs-n"), String(index.queue.length));
+    setText($("start-n"), String(index.agents_can_start.length));
+    const missing = index.missing.map(obj);
+    $("missing").hidden = !missing.length;
+    setText($("missing-n"), "The desktop could not read " + count(missing.length, "fact", "facts") + ", so this list may not be whole");
+    const lines = missing.map(m => txt(m.fact) + ": " + txt(m.error));
+    if ($("missing-list").textContent !== lines.join("")) $("missing-list").replaceChildren(...lines.map(t => el("li", "", t)));
+  }
+  const none = {waiting: "Waiting for the status.", none: "Nothing is here yet. The first check on the desktop fills this page.", unreadable: "The status could not be read."}[indexState];
+  for (const [where, list, empty] of [["needs", "queue", "Nothing needs you."], ["start", "agents_can_start", "Nothing can start now."]]) {
+    const text = none || (index[list].length ? "" : empty);
+    setText($(where + "-empty"), text);
+    $(where + "-empty").hidden = !text;
+  }
+  drawOrders(orders, unreadable);
+}
+
+$("older").addEventListener("click", () => { showAll = true; render(); });
+setInterval(drawTop, 30000);
+document.addEventListener("visibilitychange", drawTop);
+watch();
+render();
+const claude = window.claude;
+if (claude && claude.use) claude.use("db").then(start, () => start(null)); else start(null);
+// A new version of the page reloads it. What was typed is on this device already, unless the browser keeps nothing.
+if (claude && claude.hot && claude.hot.snapshot) claude.hot.snapshot(() => ({drafts}));
+if (claude && claude.hot && claude.hot.ready) claude.hot.ready(d => {
+  const old = obj(obj(d).drafts);
+  for (const name of Object.keys(old)) drafts = {...drafts, [name]: {...obj(old[name]), ...obj(drafts[name])}};
+  for (const set of Object.values(cards)) for (const card of set.values()) if (!card.note.value) card.sig = "";
+  render();
+});
+}
+</script>
+</body>
+</html>
