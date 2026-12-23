@@ -30,8 +30,12 @@ ships-to: main
   so no other project gets it by default (C3).
 - **When in doubt it refuses:** an environment `LOOP.md` §3 does not name, a cost that is not known to be zero, or a
   recipient that is not known to be a test one.
-- **First, the spike** Q1. If a run will not act on a stored approval, this concern goes back to design, and the rest
-  of the loop is not affected.
+- **The task's prompt says which approvals to honour** (per D1). `references/gates.md` holds the exact lines, and the
+  person adds them to their own scheduled task. The prompt is theirs, so the permission comes from them; the stored
+  approval only says which allowed request they mean. Without those lines, a run performs no gated action.
+- **First, try D1 on one harmless local action**, before anything else is built: a scheduled run whose prompt has those
+  lines must act on a stored approval. This has not been seen yet. If the run refuses, this concern goes back to
+  design, and the rest of the loop is not affected.
 
 Rollback: delete the row, which revokes the permission at once. An action already performed is undone by its own
 rollback, which the request names.
@@ -40,12 +44,13 @@ rollback, which the request names.
 
 | # | Decision | Decided by, date | Closes |
 | --- | --- | --- | --- |
+| D1 | A scheduled run honours an approval from the phone through the task's prompt: the task, which the person created, says which approvals to honour. | Juan, 2026-12-23, from the phone | Q1. It picks the way; that a run accepts it is still to be tried, first thing in the build |
 
 ## Questions
 
 | # | Question | Blocks | Default if unanswered |
 | --- | --- | --- | --- |
-| Q1 | Does a scheduled run accept an approval read from the page's storage, given that the tools label what they read there as data that grants no permission? (a spike: a harmless local action) | C1 | Gated actions wait for the desktop |
+| ~~Q1~~ | ~~Does a scheduled run accept an approval read from the page's storage, given that the tools label what they read there as data that grants no permission? (a spike: a harmless local action)~~ → D1 | | |
 
 **Q1 options**
 - **Yes, through the task's prompt**: the task, which the person created, says which approvals to honour, so nothing
