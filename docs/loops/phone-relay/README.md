@@ -87,10 +87,11 @@ artifact's storage.
 - Verified (the scheduled task tool's description, 2026-12-22): a recurring task may start up to about 15 minutes
   late, and works in one folder. Unless its settings say otherwise, that is the owner's own checkout.
 - Assumed: storage works in the Claude app for iPhone. Nobody has tried it (per `relay-page` D1).
-- Assumed: a scheduled run can finish a loop skill that uses git, worktrees, `gh` and a merge. Check it first, as
-  `answer-orders` Q1.
-- Assumed: scheduled runs count against the Claude plan. The page above does not say so. Check a run's usage in
-  `answer-orders`' proof.
+- Verified (`answer-orders` Q1's evidence, main @898d7bdb, 2026-12-22): a scheduled run in Auto mode finished
+  `/loop-design` with its worktree, commit, pull request and merge, unattended, in 4.5 minutes. It is one run of a
+  one-line decision.
+- Assumed: scheduled runs count against the Claude plan. The page above does not say so. The spike's run had no API
+  key set, but its usage was not measured. Compare the plan's usage before and after a run in `answer-orders`' proof.
 - Missing: any order format, page, publisher or setup.
 
 ## Shared decisions
@@ -104,6 +105,7 @@ artifact's storage.
 | D5 | A gated approval takes a second screen that names the exact action, its gate and its environment. It covers one run of that action, and expires 24 hours after it is given if unused. | Juan, 2026-12-22 | |
 | D6 | One page serves one project, with its own scheduled task and folder. | Juan, 2026-12-22 | Closes Q2 |
 | D7 | Setup suggests a check at 10:00, 14:00, 16:00, 18:00 and 23:00 local time. Each person can change the times, and can run a check at any moment from the desktop app. | Juan, 2026-12-22 | Closes Q3 |
+| D8 | The relay's scheduled task runs in Auto mode as it is, with no list of allowed commands to add. Whatever Auto mode refuses is not worked around: the run reports it on the page. | Juan, 2026-12-22 | Closes `answer-orders` Q1, on that spike's evidence of 2026-12-22 |
 
 ## Questions
 
