@@ -10,8 +10,8 @@ ships-to: main
 
 - **C1** A scheduled run turns a queued answer into a numbered decision in the right file, in the owner's words,
   through `/loop-design`, marked as given from the phone, and merges its loop-document PR under `LOOP.md` §2.1 (per
-  phone-relay/D3). Prove: one answer to a `sandbox`
-  question queued from a phone, with the run and the merged PR listed, from main.
+  phone-relay/D3). Prove: one answer queued from a phone, to a `sandbox` question with the run and the merged PR
+  listed, or to a question of another project of the owner's with that project left unnamed (per D1), from main.
 - **C2** An order runs at most once. Two runs that overlap never both run it, and an order whose run died is shown as
   interrupted, not run again silently. Prove: tests of each change of an order's state, by CI on main, then two runs
   started together on one order.
@@ -42,6 +42,7 @@ Rollback: revert the PR, which restores `loop-design`'s rule. Decisions already 
 
 | # | Decision | Decided by, date | Closes |
 | --- | --- | --- | --- |
+| D1 | A scheduled check on another project of the owner's counts as proof of this concern. The evidence line says what was seen, and leaves out the project's name, pull requests, commits and content. | Juan, 2026-12-23 | Such a line cannot be checked from this repository, so it says so. Rejected: only `sandbox` answers, which need a second scheduled check for this repository |
 
 ## Questions
 
@@ -58,5 +59,6 @@ Rollback: revert the PR, which restores `loop-design`'s rule. Decisions already 
 
 - 2026-12-22 · Q1 · HOLDS · rung 1 · local @898d7bdb · Auto mode as it is was enough: one scheduled desktop run, with no allowed commands added in the user settings, recorded an answer queued from a phone as `sandbox/design-target` D2 through `/loop-design`, then committed, pushed, opened PR #186, waited for its checks and merged it, in 4.5 minutes (00:41:20Z to 00:45:45Z) with no refusal and no prompt. One run of a one-line decision, so a longer or gated one is untested. The other two set-ups were not tried. No API key was set in the environment or the user settings, but plan usage was not measured before and after, so whether a run counts against the Claude plan is still not shown directly
 - 2026-12-23 · C1 · UNPROVEN · rung 1 · main @eef6b02 · Proven but for the schedule. With the skills of release 0.9.0 (the tag is eef6b02), a relay check took one answer the owner had queued on their phone, to `gated-orders` Q1, and `/loop-design` recorded it as `phone-relay/gated-orders/D1`, marked as from the phone. PR #196 changed one file under `docs/loops/`, passed its checks and was merged by the run. Taken at 17:30:04Z and done at 17:34:01Z. The check was run in an attended desktop session, not by a schedule, and the question was not a `sandbox` one · needs owner: allow a scheduled check, and queue an answer to a `sandbox` question for it
+- 2026-12-23 · C1 · HOLDS · rung 1 · main @eef6b02 · A scheduled check in Auto mode, with nobody attending and the skills of release 0.9.0 (its tag is eef6b02), took several answers that the owner had queued from their phone, some as a chosen option and some in the note. `/loop-design` recorded each as a numbered decision in the right file, marked as from the phone, and the run merged each loop-document PR after its checks passed, with no refusal. The project is another one of the owner's (per D1), so its PRs are not listed here and cannot be checked from this repository; the decisions, the merged changes and the run's transcript were read back in a separate session. Release 0.10.0 has since changed `loop-design`, so this needs one more answer on that release
 
 ## Shipped
