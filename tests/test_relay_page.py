@@ -6,6 +6,8 @@ saw. Every order the page writes is checked with orders.py, the script that turn
 
 - C1: the owner reads a question with its options and recommendation, chooses, adds a note, queues it, and cancels it.
 - C2: the page shows the last check-in, each order's state and result, an old status, and storage that does not answer.
+- phone-relay/loop-filter: the owner sees one loop's cards at a time, the choice is remembered, and what is hidden is
+  counted and kept.
 - C3: stored text is only ever text, links are https only, nothing offers a merge or a deploy, and the page asks for
   storage that only its owner reads and writes.
 
@@ -657,6 +659,138 @@ class ShowTest(PageCase):
         self.assertIn("2 stored orders are in a form this page cannot read", got["orders"])
 
 
+PICKED = "loop-relay-loop"
+
+
+class FilterTest(PageCase):
+    """phone-relay/loop-filter: one loop at a time, remembered, and nothing hidden without saying so."""
+
+    LOOPS = """const pick = async name => { const s = $('loop'); if (!s.childNodes.some(o => o.value === name)) throw new Error('no loop ' + name);
+          s.focus(); s.value = name; s.fire('change'); await settle(); };
+        const ids = where => cardsIn(where).map(c => text(c.childNodes[0].childNodes[0]));
+        const loops = () => $('loop').childNodes.map(o => [o.value, text(o)]);
+        const look = () => ({needs: ids('needs'), start: ids('start'), n: [text('needs-n'), text('start-n')], more: [text('needs-more'), text('start-more')],
+          empty: [text('needs-empty'), text('start-empty')], chosen: $('loop').value, loops: loops()});
+        """
+
+    def docs(self, **changes):
+        """Two items and a step in alpha, one of each in beta, an item that spans both, and one that names no loop."""
+        status = fixture("status", "current")
+        ask = next(q for q in status["queue"] if q["kind"] == "question")
+
+        def item(name, loop, *concerns, **more):
+            detail = dict(ask["detail"], question="Question %s?" % name)
+            return dict(ask, id=name, loop=loop, concerns=list(concerns), detail=detail, **more)
+        status["queue"] = [item("alpha/one/Q1", "alpha", "alpha/one"), item("beta/two/Q1", "beta", "beta/two"),
+                           {"id": "ship/both", "kind": "ship", "title": "Ship both", "why": "", "loop": None, "concerns": ["alpha/one", "beta/two"],
+                            "unblocks": [], "waits_on": None, "visible_to": [], "gate": None, "detail": {"environment": "staging", "manual_steps": []}},
+                           dict(status["queue"][0], id="fact/none", kind="fact", title="No loop", loop=None, concerns=[], detail={}),
+                           item("alpha/one/Q2", "alpha", "alpha/one")]
+        status["agents_can_start"] = [{"concern": "alpha/one", "action": "build", "command": "/loop-build alpha/one"},
+                                      {"concern": "beta/two", "action": "design", "command": "/loop-design beta/two"},
+                                      {"concern": "gamma/three", "action": "build", "command": "/loop-build gamma/three"}]
+        status.update(changes)
+        return stored(status, {"orders/o1": an_order(target="alpha/one"), "orders/o2": an_order(target="gamma/three", queued_at="2026-10-20T15:11:00Z")})
+
+    def look(self, scenario="", docs=None, **options):
+        return self.drive(self.LOOPS + scenario + "; return look()", self.docs() if docs is None else docs, **options)
+
+    def test_every_card_is_shown_until_a_loop_is_chosen(self):
+        got = self.look()["out"]
+        self.assertEqual((len(got["needs"]), len(got["start"]), got["n"]), (5, 3, ["5", "3"]))
+        self.assertEqual((got["more"], got["chosen"]), (["", ""], ""))
+        self.assertEqual(got["loops"], [["", "All loops (8)"], ["alpha", "alpha (4)"], ["beta", "beta (3)"], ["gamma", "gamma (1)"]])
+
+    def test_choosing_a_loop_leaves_its_cards_and_all_brings_them_back(self):
+        got = self.look("const before = look(); await pick('alpha'); const alpha = look(), orders = cardsIn('orders').length;"
+                        "await pick('beta'); const beta = look(); await pick(''); return {before, alpha, orders, beta, after: look()}")["out"]
+        self.assertEqual([c.split()[-1] for c in got["alpha"]["needs"]], ["alpha/one/Q1", "ship/both", "fact/none", "alpha/one/Q2"])
+        self.assertEqual([c.split()[-1] for c in got["alpha"]["start"]], ["alpha/one"])
+        self.assertEqual(got["alpha"]["n"], ["4", "1"])
+        self.assertEqual([c.split()[-1] for c in got["beta"]["needs"]], ["beta/two/Q1", "ship/both", "fact/none"])
+        self.assertEqual([c.split()[-1] for c in got["beta"]["start"]], ["beta/two"])
+        self.assertEqual(got["after"], got["before"])
+        self.assertEqual(got["orders"], 2)
+
+    def test_what_is_hidden_is_counted_and_one_tap_shows_it(self):
+        got = self.look("await pick('alpha'); const hidden = look(); tap(button($('start'), 'Show all')); await settle();"
+                        " return {hidden, after: look(), focus: doc.activeElement.id}")
+        self.assertEqual(got["out"]["hidden"]["more"], ["1 more in 1 other loop Show all", "2 more in 2 other loops Show all"])
+        self.assertEqual((got["out"]["after"]["chosen"], got["out"]["after"]["more"], len(got["out"]["after"]["needs"])), ("", ["", ""], 5))
+        self.assertEqual(got["out"]["focus"], "start-h", "the section the owner was in is the one they stay in")
+        self.assertEqual(self.look(docs=self.docs(), local=got["local"])["out"]["chosen"], "")
+
+    def test_a_contradiction_in_a_hidden_loop_is_only_counted(self):
+        status_docs = self.docs()
+        status_docs["status/index"]["queue"].append(dict(status_docs["status/index"]["queue"][3], id="beta/two/C1", kind="contradiction", loop="beta",
+                                                         concerns=["beta/two"], detail={"contradicts": "C1"}))
+        got = self.look("await pick('alpha')", status_docs)["out"]
+        self.assertFalse([c for c in got["needs"] if "beta/two/C1" in c])
+        self.assertEqual(got["more"][0], "2 more in 1 other loop Show all")
+
+    def test_the_choice_comes_back_after_a_reload_for_its_own_project(self):
+        got = self.look("await pick('beta')")
+        self.assertEqual(self.look(local=got["local"])["out"], got["out"])
+        self.assertEqual(self.look(docs=self.docs(project="example/other"), local=got["local"])["out"]["chosen"], "")
+
+    def test_the_choice_survives_a_new_version_of_the_page_with_nothing_kept(self):
+        got = self.drive(self.LOOPS + "await pick('beta'); return hot.save()", self.docs(), fullDisk=True)["out"]
+        self.assertEqual(self.look("hot.ready(input.saved); await settle()", fullDisk=True, saved=got)["out"]["chosen"], "beta")
+        # Showing all is a choice too: an older one must not come back over it.
+        kept = self.look("await pick('beta'); await pick('')")["local"]
+        self.assertEqual(self.look("hot.ready(input.saved); await settle()", local=kept, saved=got)["out"]["chosen"], "")
+
+    def test_a_loop_with_nothing_left_stays_chosen_and_says_so(self):
+        got = self.look("""await pick('gamma'); const index = clone(store.docs.get('status/index'));
+            index.agents_can_start.pop(); index.queue.splice(3, 1); put('status/index', index); await settle()""")["out"]
+        self.assertEqual((got["needs"], got["start"], got["chosen"]), ([], [], "gamma"))
+        self.assertIn(["gamma", "gamma (0)"], got["loops"])
+        self.assertEqual(got["empty"], ["Nothing needs you in gamma.", "Nothing can start now in gamma."])
+        self.assertEqual(got["more"], ["4 more in 2 other loops Show all", "2 more in 2 other loops Show all"])
+
+    def test_words_on_a_hidden_card_are_kept_and_not_called_gone(self):
+        got = self.look("""const c = card('needs', 'Question beta/two/Q1'); choose(c, 'time-series'); type(field(c), 'half a sent');
+            await pick('alpha'); const said = text('needs'); const index = clone(store.docs.get('status/index')); index.queue.reverse();
+            put('status/index', index); await settle(); await pick('beta');
+            const again = card('needs', 'Question beta/two/Q1');
+            return {said, same: again === c, value: field(again).value, checked: radios(again).filter(r => r.checked).length, now: text(again)}""")["out"]
+        self.assertEqual((got["same"], got["value"], got["checked"]), (True, "half a sent", 1))
+        self.assertNotIn("no longer waiting", got["said"] + got["now"])
+
+    def test_words_whose_card_has_gone_are_shown_in_every_loop(self):
+        got = self.look("""type(field(card('needs', 'Question beta/two/Q1')), 'my words'); await pick('alpha');
+            const index = clone(store.docs.get('status/index')); index.queue.splice(1, 1); put('status/index', index); await settle();
+            return text(card('needs', 'no longer waiting'))""")["out"]
+        self.assertIn("beta/two/Q1", got)
+
+    def test_an_order_being_saved_finishes_while_its_card_is_hidden(self):
+        got = self.look("""const c = card('needs', 'Question beta/two/Q1'); type(field(c), 'words'); store.mode = 'silent'; tap(button(c, 'Queue')); await settle();
+            await pick('alpha'); store.mode = 'ok'; store.held[0].land(); store.held[0].ok(); await pass(10);
+            const focus = doc.activeElement === $('loop'); await pick('beta'); return {focus, said: text(card('needs', 'Question beta/two/Q1')), value: field(c) ? field(c).value : ''}""")
+        self.assertEqual(len(got["writes"]), 1)
+        self.assertTrue(got["out"]["focus"])
+        self.assertIn("Queued", got["out"]["said"])
+        self.assertEqual(got["out"]["value"], "")
+
+    def test_the_picker_is_not_rebuilt_under_the_owners_finger(self):
+        got = self.look("""await pick('alpha'); const first = $('loop').childNodes[1]; const index = clone(store.docs.get('status/index'));
+            index.queue[0].why = 'new'; put('status/index', index); await settle(); return $('loop').childNodes[1] === first""")["out"]
+        self.assertTrue(got)
+
+    def test_a_remembered_choice_that_is_not_a_loop_name_is_ignored(self):
+        for bad in ('{"example/reports": "<b>x</b>"}', '{"example/reports": 7}', "[1]", "nonsense", "null"):
+            with self.subTest(bad):
+                self.assertEqual(self.look(local={PICKED: bad})["out"]["chosen"], "")
+        docs = self.docs()
+        docs["status/index"]["queue"][1].update(loop="<b>x</b>", concerns=["../y", 7, None])
+        got = self.look("await pick('alpha')", docs)["out"]
+        self.assertTrue([c for c in got["needs"] if "beta/two/Q1" in c], "a card whose loop cannot be read is always shown")
+        self.assertNotIn("<b>x</b>", json.dumps(got["loops"]))
+
+    def test_there_is_no_picker_before_there_is_a_status(self):
+        self.assertFalse(self.drive("return visible($('loop'))", {})["out"])
+
+
 EVIL = ['<script>alert(1)</script>', '<img src=x onerror="alert(1)">', '" onclick="alert(1)', "</textarea></script><b>x</b>", "{{7*7}}${alert(1)}"]
 BAD_LINKS = ["javascript:alert(1)", " javascript:alert(1)", "http://example.com/", "data:text/html,<script>alert(1)</script>", "//example.com", "https://",
              "https://user:pass@example.com/", "https://a b", 'https://example.com/"onclick=', "https://exa\nmple.com", "HTTPS:javascript", None, 7, {"a": 1}]
@@ -783,7 +917,7 @@ class TemplateTest(unittest.TestCase):
 class LabelTest(PageCase):
     def test_every_field_has_a_label_and_ids_are_unique(self):
         got = self.drive("""
-            const fields = all(doc.body).filter(e => ['TEXTAREA', 'INPUT'].includes(e.tagName));
+            const fields = all(doc.body).filter(e => ['TEXTAREA', 'INPUT', 'SELECT'].includes(e.tagName));
             const labelled = f => { for (let n = f; n; n = n.parentNode) if (n.tagName === 'LABEL') return n.textContent.trim().length > 3; return false; };
             const ids = all(doc.body).map(e => e.id).filter(Boolean);
             return {n: fields.length, bare: fields.filter(f => !labelled(f) || !f.id).length, twice: ids.length - new Set(ids).size,

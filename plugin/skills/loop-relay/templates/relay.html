@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Loop relay</title>
-<meta name="claude:search" content="A private inbox for one software project. Its owner reads what the project's loops need from them, answers questions, queues work for their own desktop, and reads what came of it. A steel header says when the desktop last checked in, above cards with large buttons. Also: approval queue, decision inbox, remote control.">
+<meta name="claude:search" content="A private inbox for one software project. Its owner reads what the project's loops need from them, answers questions, queues work for their own desktop, and reads what came of it, for every loop or one at a time. A steel header says when the desktop last checked in, above cards with large buttons. Also: approval queue, decision inbox, remote control.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- What this page needs declared when it is published: storage that only its owner reads and writes. -->
 <script type="application/json" id="capabilities">{"db": {"rules": [{"path": "", "read": "owner", "write": "owner"}]}}</script>
@@ -59,6 +59,13 @@ legend{padding:0;font-weight:600;margin-bottom:8px}
 .opt small{display:block;font-size:15px;color:var(--soft)}
 .opt i{display:inline-block;font-style:normal;font-size:13px;font-weight:600;background:var(--ink);color:var(--bg);
   border-radius:4px;padding:1px 7px;margin-bottom:4px}
+select{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 12px;font:inherit;font-weight:400;color:var(--ink);
+  background:var(--bg);border:1px solid var(--soft);border-radius:8px}
+#pick{padding-top:20px}
+#pick+section{padding-top:24px}
+h2:focus{outline:none}
+.more{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--soft);margin-bottom:12px}
+.more button{flex:none}
 .note{display:block;font-weight:600}
 textarea{display:block;width:100%;min-height:96px;margin-top:6px;padding:12px;font:inherit;font-weight:400;line-height:1.45;
   color:var(--ink);background:var(--bg);border:1px solid var(--soft);border-radius:8px;resize:vertical;
@@ -90,14 +97,17 @@ button:disabled{opacity:.55;cursor:default}
   <a href="#orders">Orders<b id="orders-n"></b></a>
 </nav>
 <main>
+  <label class="note" id="pick" hidden>Show loop<select id="loop"></select></label>
   <section id="needs" aria-labelledby="needs-h">
-    <h2 id="needs-h">Needs you</h2>
+    <h2 id="needs-h" tabindex="-1">Needs you</h2>
+    <div class="more" id="needs-more" hidden><span id="needs-more-n"></span><button type="button" class="plain" id="needs-all">Show all</button></div>
     <p class="empty" id="needs-empty">Waiting for the status.</p>
     <details id="missing" hidden><summary id="missing-n"></summary><ul id="missing-list"></ul></details>
     <div id="needs-list"></div>
   </section>
   <section id="start" aria-labelledby="start-h">
-    <h2 id="start-h">Can start now</h2>
+    <h2 id="start-h" tabindex="-1">Can start now</h2>
+    <div class="more" id="start-more" hidden><span id="start-more-n"></span><button type="button" class="plain" id="start-all">Show all</button></div>
     <p class="empty" id="start-empty">Waiting for the status.</p>
     <div id="start-list"></div>
   </section>
@@ -122,6 +132,7 @@ const WINDOW = 100;              // The newest orders and cancels to read.
 const SHOWN = 15;                // The newest finished orders to show at first.
 const PARTS = 50;                // Listeners for loops: storage allows 64 for each view.
 const DRAFTS = "loop-relay-drafts";
+const PICKED = "loop-relay-loop";
 const TARGET = /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*){0,2}$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
@@ -211,6 +222,21 @@ function setDraft(key, draft) {
   keepDrafts();
 }
 const hasDraft = key => Object.keys(draftOf(key)).length > 0;
+
+// --- The loop the owner is looking at, kept on this device for each project until they choose another -------------
+
+let picks = {};                             // project -> a loop's name, or "" for all of them.
+try { picks = obj(JSON.parse(localStorage.getItem(PICKED))); } catch { /* This device keeps nothing. */ }
+const isLoop = v => typeof v === "string" && ID.test(v);
+const picked = () => { const name = Object.hasOwn(picks, project()) ? picks[project()] : ""; return isLoop(name) ? name : ""; };
+function pick(name) {
+  picks = {...picks, [project()]: name};
+  try { localStorage.setItem(PICKED, JSON.stringify(picks)); } catch { /* It lasts until the page is closed. */ }
+  render();
+}
+// The loops a card belongs to. One that names none that can be read belongs to every loop, so it is never hidden.
+const loopsOf = (loop, concerns) => [...new Set([loop, ...arr(concerns).map(c => txt(c).split("/")[0])].filter(isLoop))];
+const inLoop = (spec, loop) => !loop || !spec.loops.length || spec.loops.includes(loop);
 
 // --- Storage -------------------------------------------------------------------------------------------------------
 
@@ -610,7 +636,8 @@ function arrange(list, nodes) {
   }
 }
 
-function drawCards(where, specs, orders) {
+// Every card is made and updated, also one the filter hides, so that it keeps what was typed and what is being saved.
+function drawCards(where, specs, orders, loop) {
   const mine = cards[where], seen = new Set();
   for (const spec of specs) {
     while (seen.has(spec.key)) spec.key += "+";
@@ -630,7 +657,26 @@ function drawCards(where, specs, orders) {
     card.gone = true;
     updateCard(card, card.spec || {key, label: "No longer waiting", ref: "", title: txt(draftOf(key).title), body: [], options: [], order: null, ask: ""}, orders);
   }
-  arrange($(where + "-list"), [...lost, ...seen].map(k => mine.get(k).el));
+  const shown = specs.filter(s => inLoop(s, loop)), hidden = specs.filter(s => !shown.includes(s));
+  arrange($(where + "-list"), [...lost, ...shown.map(s => s.key)].map(k => mine.get(k).el));
+  setText($(where + "-n"), String(shown.length));
+  const others = new Set(hidden.flatMap(s => s.loops)).size;
+  setText($(where + "-more-n"), hidden.length ? hidden.length + " more in " + count(others, "other loop", "other loops") : "");
+  $(where + "-more").hidden = !hidden.length;
+  return shown.length;
+}
+
+// The list is replaced only when it changed: doing it while it is open on a phone would close it.
+let pickSig = "";
+function drawPicker(specs, loop) {
+  const names = [...new Set([...specs.flatMap(s => s.loops), ...(loop ? [loop] : [])])].sort();
+  const lines = [["", "All loops (" + specs.length + ")"], ...names.map(n => [n, n + " (" + specs.filter(s => s.loops.includes(n)).length + ")"])];
+  const sig = JSON.stringify(lines);
+  if (sig !== pickSig) {
+    pickSig = sig;
+    $("loop").replaceChildren(...lines.map(([value, text]) => { const o = el("option", "", text); o.value = value; return o; }));
+  }
+  if ($("loop").value !== loop) $("loop").value = loop;
 }
 
 function orderNode(o) {
@@ -746,13 +792,15 @@ function titlesNow() {
 
 function render() {
   drawTop();
-  const {orders, unreadable} = allOrders();
+  const {orders, unreadable} = allOrders(), loop = picked(), shown = {needs: 0, start: 0};
+  $("pick").hidden = !index;
   if (index) {
     const titles = titlesNow();
-    drawCards("needs", index.queue.map(i => itemSpec(i, titles)), orders);
-    drawCards("start", index.agents_can_start.map(s => startSpec(s, titles)), orders);
-    setText($("needs-n"), String(index.queue.length));
-    setText($("start-n"), String(index.agents_can_start.length));
+    const needs = index.queue.map(i => ({...itemSpec(i, titles), loops: loopsOf(obj(i).loop, obj(i).concerns)}));
+    const start = index.agents_can_start.map(s => ({...startSpec(s, titles), loops: loopsOf(null, [obj(s).concern])}));
+    drawPicker([...needs, ...start], loop);
+    shown.needs = drawCards("needs", needs, orders, loop);
+    shown.start = drawCards("start", start, orders, loop);
     const missing = index.missing.map(obj);
     $("missing").hidden = !missing.length;
     setText($("missing-n"), "The desktop could not read " + count(missing.length, "fact", "facts") + ", so this list may not be whole");
@@ -760,8 +808,8 @@ function render() {
     if ($("missing-list").textContent !== lines.join("")) $("missing-list").replaceChildren(...lines.map(t => el("li", "", t)));
   }
   const none = {waiting: "Waiting for the status.", none: "Nothing is here yet. The first check on the desktop fills this page.", unreadable: "The status could not be read."}[indexState];
-  for (const [where, list, empty] of [["needs", "queue", "Nothing needs you."], ["start", "agents_can_start", "Nothing can start now."]]) {
-    const text = none || (index[list].length ? "" : empty);
+  for (const [where, empty] of [["needs", "Nothing needs you"], ["start", "Nothing can start now"]]) {
+    const text = none || (shown[where] ? "" : empty + (loop ? " in " + loop : "") + ".");
     setText($(where + "-empty"), text);
     $(where + "-empty").hidden = !text;
   }
@@ -769,6 +817,11 @@ function render() {
 }
 
 $("older").addEventListener("click", () => { showAll = true; render(); });
+$("loop").addEventListener("change", () => pick($("loop").value));
+for (const where of ["needs", "start"]) $(where + "-all").addEventListener("click", () => {
+  pick("");
+  $(where + "-h").focus();   // The cards that come back push the section away, so follow it, with the keyboard too.
+});
 setInterval(drawTop, 30000);
 document.addEventListener("visibilitychange", drawTop);
 watch();
@@ -776,10 +829,11 @@ render();
 const claude = window.claude;
 if (claude && claude.use) claude.use("db").then(start, () => start(null)); else start(null);
 // A new version of the page reloads it. What was typed is on this device already, unless the browser keeps nothing.
-if (claude && claude.hot && claude.hot.snapshot) claude.hot.snapshot(() => ({drafts}));
+if (claude && claude.hot && claude.hot.snapshot) claude.hot.snapshot(() => ({drafts, picks}));
 if (claude && claude.hot && claude.hot.ready) claude.hot.ready(d => {
   const old = obj(obj(d).drafts);
   for (const name of Object.keys(old)) drafts = {...drafts, [name]: {...obj(old[name]), ...obj(drafts[name])}};
+  picks = {...obj(obj(d).picks), ...picks};
   for (const set of Object.values(cards)) for (const card of set.values()) if (!card.note.value) card.sig = "";
   render();
 });
