@@ -15,7 +15,8 @@ ships-to: main
   were derived at. A loop that is gone from the repository is gone from storage. The status text never passes through
   the model. Prove: a run on the owner's desktop from main, with the stored documents read back and compared.
 - **C3** Every run records when it checked in, also when it finds nothing to do. Prove: two scheduled runs with an
-  empty queue, with their recorded times, from main.
+  empty queue, with their recorded times, from main. They may be checks on another project of the owner's, left
+  unnamed (per D1).
 
 ## Design
 
@@ -38,6 +39,7 @@ Rollback: revert the PR. Storage is a copy, and the next run rewrites it.
 
 | # | Decision | Decided by, date | Closes |
 | --- | --- | --- | --- |
+| D1 | Scheduled checks on another project of the owner's count as proof of this concern, on the terms of `answer-orders` D1: the evidence line leaves out the project's name, pull requests, commits and content, and says that it cannot be checked from this repository. | Juan, 2026-12-23 | |
 
 ## Questions
 

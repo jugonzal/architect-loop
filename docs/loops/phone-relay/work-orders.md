@@ -9,11 +9,12 @@ ships-to: main
 ## Done when
 
 - **C1** A queued build runs `/loop-build` in its own worktree and ends with an open pull request, linked from the
-  order. The owner's own checkout, with its uncommitted files, is unchanged. Prove: one `sandbox` build queued from a
-  phone, with `git status` of the main checkout before and after, from main.
+  order. The owner's own checkout, with its uncommitted files, is unchanged. Prove: one build queued from a
+  phone, of a `sandbox` concern or of another project of the owner's left unnamed (per D4), with `git status` of the
+  main checkout before and after, from main.
 - **C2** Queued proofs, records, ship briefs and designs run their skills, and each result can be read on the page. A
   design's open questions come back as cards, and it decides none of them for the owner (per D3). Prove: one order of
-  each, from main.
+  each, on this repository or on such a project (per D4), from main.
 - **C3** A check runs every queued answer, record, proof, ship brief and design, then starts at most 3 builds (per D1,
   D3). The other builds stay queued and say so. Prove: tests of the pick on mixed queues, by CI on main.
 
@@ -44,6 +45,7 @@ Rollback: revert the PR. Open pull requests stay for the owner to close.
 | D1 | One check runs all queued answers, records, proofs and ship briefs, then at most 3 builds. | Juan, 2026-12-22 | |
 | D2 | This concern relies on the merged code of `answer-orders`, not on its proofs, so its `needs` no longer names that concern. If a later proof finds a fault in how orders are taken, this work may need a fix too. | Juan, 2026-12-23 | Rejected: waiting for `answer-orders`' claims, which need orders queued from a phone and a scheduled check |
 | D3 | A design order runs in a check with nobody there. It drafts the design and writes each question to the page as a card, and decides nothing for the owner. | Juan, 2026-12-23 | Adds `loop-design`'s skill to `touches`. Rejected: leaving a design order queued until the owner is at the desktop |
+| D4 | Scheduled checks on another project of the owner's count as proof of this concern, on the terms of `answer-orders` D1: the evidence line leaves out the project's name, pull requests, commits and content, and says that it cannot be checked from this repository. | Juan, 2026-12-23 | |
 
 ## Questions
 
