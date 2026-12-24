@@ -1,5 +1,5 @@
 ---
-needs: [order-contract, work-orders, relay-page, phone-relay/D4, phone-relay/D5]
+needs: [order-contract, work-orders, relay-page, loop-filter, phone-relay/D4, phone-relay/D5]
 touches: [LOOP.md, plugin/skills/loop-init/templates/LOOP.md, plugin/skills/loop-init/SKILL.md, plugin/skills/loop-relay/references/gates.md, plugin/skills/loop-relay/scripts/orders.py, plugin/skills/loop-relay/scripts/relay.schema.json, plugin/skills/loop-relay/templates/relay.html, tests/test_relay_gates.py]
 effects: [a plugin release that has this skill cut and installed on the owner's desktop for the proofs (the owner cuts it; gates: release), one test infrastructure change on staging that costs nothing for the proof of C1 (the owner approves it from the phone; gates: infra)]
 ships-to: main

@@ -92,7 +92,8 @@ artifact's storage.
   one-line decision.
 - Assumed: scheduled runs count against the Claude plan. The page above does not say so. The spike's run had no API
   key set, but its usage was not measured. Compare the plan's usage before and after a run in `answer-orders`' proof.
-- Missing: any order format, page, publisher or setup.
+- Missing: setup (`relay-setup`) and approvals from the phone (`gated-orders`). The order format, the page, the
+  publisher and the runs that take orders are on `main` @dcce51bb.
 
 ## Shared decisions
 
