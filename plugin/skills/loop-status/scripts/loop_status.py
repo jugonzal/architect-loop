@@ -94,23 +94,31 @@ PR_FIELDS = "number,title,headRefName,baseRefName,state,isDraft,mergeCommit,body
 # to that. A page that fails that way is asked for again, after each of these waits (seconds), at half the size.
 PR_LIMIT, PR_PAGE = 300, 50
 PR_RETRY_WAITS = (1, 3, 9)
-PR_QUERY = " ".join("""query($owner: String!, $name: String!, $first: Int!, $after: String) {
+# Older ones are listed without their changed files and checks, so more fit in a page. What is missing is then asked for
+# by number, this many in one request, and only for those the derivation needs.
+OLDER_PR_PAGE, OLDER_PR_DETAILS = 100, 50
+PR_LIST_FIELDS = "number title headRefName baseRefName state isDraft body url mergeCommit { oid }"
+PR_FILES = "files(first: 100) { nodes { path } }"
+PR_CHECKS = " ".join("""commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+  __typename
+  ... on CheckRun { status conclusion }
+  ... on StatusContext { state }
+} } } } } }""".split())
+
+
+def pr_list_query(fields):
+    return " ".join(("""query($owner: String!, $name: String!, $first: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(first: $first, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
-      nodes {
-        number title headRefName baseRefName state isDraft body url
-        mergeCommit { oid }
-        files(first: 100) { nodes { path } }
-        commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
-          __typename
-          ... on CheckRun { status conclusion }
-          ... on StatusContext { state }
-        } } } } } }
-      }
+      nodes { %s }
     }
   }
-}""".split())
+}""" % fields).split())
+
+
+PR_QUERY = pr_list_query(" ".join((PR_LIST_FIELDS, PR_FILES, PR_CHECKS)))
+OLDER_PR_QUERY = pr_list_query(PR_LIST_FIELDS)
 # An error that is GitHub's or the network's and not the caller's: worth another try, and nothing to sign in for.
 OUTAGE_RE = re.compile(r"\bHTTP 5\d\d\b|\banswered 5\d\d\b|\btimed out\b|\btimeout\b|error connecting to|cannot be reached|"
                        r"check your internet connection|connection re(?:set|fused)|unexpected EOF|"
@@ -735,6 +743,12 @@ class Project:
         # The branches of loops in long-session mode. Each belongs to its loop, never to a concern: a loop named loop
         # with a concern named <x> has the ref loop/<x>, which reads as the branch of a long-session loop <x>.
         self.loop_branches = {loop.branch: loop for loop in self.loops if loop.long_session}
+
+    def names_work(self, pr):
+        """Whether a pull request names a concern, by its branch or a Concern line in its body, or is a long-session
+        loop's own branch."""
+        return pr["head"] in self.by_ref or pr["head"] in self.loop_branches or any(
+            ref in self.by_ref for ref in CONCERN_LINE_RE.findall(pr["body"]))
 
     def is_loop_branch(self, name):
         """Whether a branch is a loop branch: a long-session loop's, or any other loop/<x> that is no concern's."""
@@ -2343,30 +2357,66 @@ def last_line(text, code):
     return lines[-1] if lines else "exit %d" % code
 
 
-def list_pull_requests(run, repo):
-    """(items, error): the newest PR_LIMIT pull requests in every state, as normalize_pr returns them. Either all of
-    them or none and why: a list with a page missing would say that work does not exist."""
+def ask_github(run, repo, size, request):
+    """(printed, size, error) for one GraphQL request about repo. request(size) is its query and its other arguments. An
+    outage is retried after each of PR_RETRY_WAITS, at half the size, which the caller keeps."""
     owner, _, name = repo.partition("/")
-    items, after, size = [], None, PR_PAGE
-    while len(items) < PR_LIMIT:
-        for wait in PR_RETRY_WAITS + (None,):
-            argv = ["gh", "api", "graphql", "-f", "query=" + PR_QUERY, "-f", "owner=" + owner, "-f", "name=" + name,
-                    "-F", "first=%d" % min(size, PR_LIMIT - len(items))]
-            code, out, err = run.run(argv + (["-f", "after=" + after] if after else []), timeout=60)
-            if code == 0:
-                break
-            if wait is None or not OUTAGE_RE.search(err):
-                return [], last_line(err, code)
-            time.sleep(wait)
-            size = max(1, size // 2)
-        try:
+    for wait in PR_RETRY_WAITS + (None,):
+        query, rest = request(size)
+        code, out, err = run.run(["gh", "api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner,
+                                  "-f", "name=" + name] + rest, timeout=60)
+        if code == 0:
+            return out, size, None
+        if wait is None or not OUTAGE_RE.search(err):
+            return None, size, last_line(err, code)
+        time.sleep(wait)
+        size = max(1, size // 2)
+
+
+def pr_details_query(nodes):
+    """What the light list left out of these pull requests: the changed files, and the checks of an open one."""
+    return "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { %s } }" % " ".join(
+        "p%d: pullRequest(number: %d) { number %s%s }" % (
+            n["number"], n["number"], PR_FILES, " " + PR_CHECKS if n["state"] == "OPEN" else "") for n in nodes)
+
+
+def list_pull_requests(run, repo, names_work):
+    """(items, error): repo's pull requests in every state, newest first, as normalize_pr returns them: the newest
+    PR_LIMIT, and each older one that is open or that names_work(pr) says a loop needs. The checks of an older one that
+    is not open are unknown. Either all of them or none and why: a list with a part missing would say that work does not
+    exist."""
+    items, older, after, more = [], [], None, True
+
+    def page_of(query, first):
+        return query, ["-F", "first=%d" % first] + (["-f", "after=" + after] if after else [])
+
+    try:
+        size = PR_PAGE
+        while more and len(items) < PR_LIMIT:
+            out, size, error = ask_github(run, repo, min(size, PR_LIMIT - len(items)), lambda n: page_of(PR_QUERY, n))
+            if error:
+                return [], error
             page = json.loads(out)["data"]["repository"]["pullRequests"]
             items += [normalize_pr(gh_shape(node), repo) for node in page["nodes"]]
             more, after = page["pageInfo"]["hasNextPage"], page["pageInfo"]["endCursor"]
-        except (ValueError, KeyError, TypeError, AttributeError):
-            return [], "gh api graphql printed no list of pull requests"
-        if not more:
-            break
+        size = OLDER_PR_PAGE
+        while more:
+            out, size, error = ask_github(run, repo, size, lambda n: page_of(OLDER_PR_QUERY, n))
+            if error:
+                return [], error
+            page = json.loads(out)["data"]["repository"]["pullRequests"]
+            older += [n for n in page["nodes"] if n["state"] == "OPEN" or names_work(normalize_pr(n, repo))]
+            more, after = page["pageInfo"]["hasNextPage"], page["pageInfo"]["endCursor"]
+        size = OLDER_PR_DETAILS
+        while older:
+            out, size, error = ask_github(run, repo, size, lambda n: (pr_details_query(older[:n]), []))
+            if error:
+                return [], error
+            found = json.loads(out)["data"]["repository"]
+            items += [normalize_pr(gh_shape(dict(node, **found["p%d" % node["number"]])), repo) for node in older[:size]]
+            older = older[size:]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return [], "gh api graphql printed no list of pull requests"
     return items, None
 
 
@@ -2470,7 +2520,7 @@ def gather(root=".", project=None, as_of=None, fetch=True, env=None, main=None):
         for repo, number in c.pr_refs:
             wanted.setdefault(repo, set()).add(number)
     for repo in [facts["project"]] + model.other_repositories():
-        items, error = list_pull_requests(run, repo)
+        items, error = list_pull_requests(run, repo, model.names_work)
         entry = {"repository": repo, "items": items, "error": error}
         if not entry["error"]:
             for number in sorted(wanted.get(repo, set()) - {p["number"] for p in entry["items"]}):
