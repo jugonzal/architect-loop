@@ -9,6 +9,8 @@
   deleted; and compare finds any difference between storage and what was derived. Storage is a small stand-in that
   applies the rules the artifact tools describe.
 - C3 (the part before the merge): the check-in needs no status, and the end says why one could not be derived.
+- phone-relay/quiet-checks C1, and C2 before the merge: a check ends early only when the page already holds the status
+  derived now and no order waits, and then it stores its check-in alone.
 
 Run from the repository root: python3 -m unittest discover -s tests -v
 """
@@ -249,8 +251,8 @@ sys.stdout.write(open(os.environ["FAKE_STATUS"], encoding="utf-8").read())
 """
 
 
-class CheckTest(unittest.TestCase):
-    """C2 and C3, before the merge: a check from its start to its end, through the command line."""
+class CheckCase(unittest.TestCase):
+    """A check through the command line, with a stand-in for loop_status.py and for storage."""
 
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="relay-publish-"))
@@ -303,6 +305,10 @@ class CheckTest(unittest.TestCase):
         got = self.ok("end", "--run", run, *(self.held("runs") + list(args)))
         self.make(got)
         return self.store.docs["runs/latest"]["data"]
+
+
+class CheckTest(CheckCase):
+    """C2 and C3, before the merge: a check from its start to its end."""
 
     def test_a_check_stores_the_status_and_its_own_times(self):
         run = self.start()
@@ -476,6 +482,141 @@ class CheckTest(unittest.TestCase):
                 self.assertNotIn("Traceback", done.stderr)
 
 
+class QuietTest(CheckCase):
+    """phone-relay/quiet-checks."""
+
+    def setUp(self):
+        super().setUp()
+        run = self.start()
+        self.publish(run, fixture())
+        self.end(run)
+        self.before = copy.deepcopy(self.store.docs)
+
+    def order(self, name="o1", **changes):
+        data = dict({"schema_version": 1, "kind": "build", "target": "report-pipeline/exporter", "choice": None, "note": "",
+                     "queued_at": "2026-10-20T15:10:00Z", "state": "queued", "taken_at": None, "finished_at": None,
+                     "result": None}, **changes)
+        self.store.docs["orders/" + name] = {"version": 1, "data": data}
+
+    def quiet_run(self, doc=None, *more, **env):
+        path = os.path.join(self.tmp, "next.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(printed(doc or dict(fixture(), as_of="2026-10-23T10:00:00Z")))
+        args = ["--orders", self.store.list("orders")] if self.store.ids("orders") else ["--no-orders"]
+        return self.script_run("quiet", "--runs", self.store.list("runs"), "--status", self.store.list("status"),
+                               *args, *more, **dict({"FAKE_STATUS": path}, **env))
+
+    def quiet(self, *args, **env):
+        done = self.quiet_run(*args, **env)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return json.loads(done.stdout)
+
+    def refused(self, word, *args, **env):
+        got = self.quiet(*args, **env)
+        self.assertEqual((got["quiet"], set(got)), (False, {"quiet", "because"}))
+        self.assertRegex(got["because"], word)
+
+    def test_nothing_new_stores_the_check_in_alone(self):
+        got = self.quiet()
+        self.assertTrue(got["quiet"])
+        self.assertEqual(len(got["calls"]), 1)
+        self.make(got)
+        changed = {p for p in self.store.docs if self.store.docs[p] != self.before.get(p)}
+        self.assertEqual(changed, {"runs/latest", "runs/" + got["run"]})
+        latest = self.store.docs["runs/latest"]["data"]
+        self.assertEqual((latest["outcome"], latest["status_as_of"]), ("done", "2026-10-23T10:00:00Z"))
+        self.assertIsNotNone(latest["finished_at"])
+        self.assertEqual(publish.orders.errors(latest, "run"), [])
+        self.assertTrue(self.quiet()["quiet"], "one quiet check may follow another")
+
+    def test_orders_that_have_ended_and_their_cancels_do_not_count(self):
+        ended = {"taken_at": "2026-10-20T15:11:00Z", "finished_at": "2026-10-20T15:12:00Z", "result": {"text": "x", "links": []}}
+        for i, state in enumerate(("done", "stopped", "interrupted", "out_of_date", "cancelled")):
+            self.order("o%d" % i, state=state, **ended)
+        self.store.docs["orders/c1"] = {"version": 1, "data": {"schema_version": 1, "cancels": "o4", "cancelled_at": "2026-10-20T15:11:00Z"}}
+        self.assertTrue(self.quiet()["quiet"])
+
+    def test_an_order_that_waits_or_is_being_worked_on_is_not_quiet(self):
+        cancel = {"version": 1, "data": {"schema_version": 1, "cancels": "o1", "cancelled_at": "2026-10-20T15:11:00Z"}}
+        recent = publish.now()
+        for name, change, more in [("queued", {}, {}), ("taken back", {}, {"orders/c1": cancel}),
+                                   ("taken long ago", {"state": "taken", "taken_at": "2026-10-20T15:11:00Z"}, {}),
+                                   ("taken just now", {"state": "taken", "taken_at": recent}, {}), ("unreadable", {"state": "new"}, {})]:
+            with self.subTest(name):
+                self.store.docs = copy.deepcopy(self.before)
+                self.order(**change)
+                self.store.docs.update(copy.deepcopy(more))
+                self.refused("order")
+
+    def test_any_change_of_the_status_is_not_quiet(self):
+        def main(d): d["main"]["sha"] = "f" * 40
+        def ci(d): d["main"]["ci"] = "failure"
+        def gone(d): d["loops"].pop()
+        def item(d): d["queue"].pop()
+        def step(d): d["agents_can_start"].reverse()
+        def concern(d): d["loops"][0]["concerns"][0]["state"] = "stale"
+        def unread(d): d["missing"] = d["missing"] + [{"fact": "pull requests", "error": "502"}]
+        for change in (main, ci, gone, item, step, concern, unread):
+            with self.subTest(change.__name__):
+                doc = dict(fixture(), as_of="2026-10-23T10:00:00Z")
+                change(doc)
+                self.refused("status", doc)
+
+    def test_a_page_that_does_not_hold_one_whole_status_is_not_quiet(self):
+        part = next(p for p in self.before if p.startswith("status/loop."))
+        for name, change in [("a part is gone", lambda d: d.pop(part)), ("a part is of another publish", lambda d: d[part]["data"].update(as_of="2026-01-01T00:00:00Z")),
+                             ("a part too many", lambda d: d.update({"status/loop.old": copy.deepcopy(d[part])})),
+                             ("a part without its text", lambda d: d[part].update(data=None))]:
+            with self.subTest(name):
+                self.store.docs = copy.deepcopy(self.before)
+                change(self.store.docs)
+                self.refused("status")
+
+    def test_another_check_under_way_or_a_failed_one_is_not_quiet(self):
+        for outcome in ("running", "failed"):
+            with self.subTest(outcome):
+                self.store.docs = copy.deepcopy(self.before)
+                self.store.docs["runs/latest"]["data"]["outcome"] = outcome
+                self.refused("check")
+        self.store.docs = copy.deepcopy(self.before)
+        del self.store.docs["runs/latest"]
+        self.refused("check")
+
+    def test_what_cannot_be_told_is_an_error_and_leaves_nothing_behind(self):
+        folders = os.listdir(os.path.join(self.repo, ".git", "loop-relay"))
+        done = self.quiet_run(FAKE_FAILS="1")
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertIn("GitHub did not answer", done.stderr)
+        lists = [self.store.list("runs"), self.store.list("status")]
+        for args in ([], ["--orders", os.path.join(self.tmp, "none")], ["--no-orders", "--orders", lists[0]]):
+            with self.subTest(args):
+                done = self.script_run("quiet", "--runs", lists[0], "--status", lists[1], *args)
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.quiet(dict(fixture(), queue=[]))
+        self.assertEqual(os.listdir(os.path.join(self.repo, ".git", "loop-relay")), folders)
+
+    def test_nothing_printed_holds_the_status_or_an_order(self):
+        self.order(note="private words")
+        got = self.quiet_run(dict(fixture(), queue=[])).stdout
+        self.assertNotIn("private words", got)
+        self.assertNotIn(fixture()["queue"][0]["title"], got)
+
+    def test_a_write_loses_to_a_check_that_started_meanwhile(self):
+        got = self.quiet()
+        self.start()
+        with self.assertRaises(AssertionError):
+            self.make(got)
+
+    def test_a_full_check_after_quiet_ones_works_and_shortens_the_history(self):
+        for i in range(publish.KEEP_RUNS + 2):
+            self.store.docs["runs/202501%02dT000000Z" % (i + 1)] = copy.deepcopy(self.before["runs/latest"])
+        self.make(self.quiet())
+        run = self.start()
+        self.publish(run, dict(fixture(), queue=[]))
+        self.assertEqual(self.end(run)["outcome"], "done")
+        self.assertLessEqual(len(self.store.ids("runs")), publish.KEEP_RUNS + 1)
+
+
 class ListingTest(unittest.TestCase):
     """What db_list saves: its description gives the fields, not the file's layout."""
 
@@ -522,11 +663,21 @@ class ReferenceTest(unittest.TestCase):
     def test_the_steps_use_the_commands_there_are(self):
         with open(os.path.join(SKILL_DIR, "references", "publish.md"), encoding="utf-8") as f:
             text = f.read()
-        self.assertEqual(set(re.findall(r"publish\.py ([a-z]+)", text)), set(publish.COMMANDS))
+        self.assertEqual(set(re.findall(r"publish\.py ([a-z]+)", text)), set(publish.COMMANDS) - {"quiet"})
         used = [re.search(r"publish\.py %s" % c, text).start() for c in ("start", "status", "published", "end")]
         self.assertEqual(used, sorted(used))
         for word in ("as_file: true", "--none-stored", "as_of", "version"):
             self.assertIn(word, text)
+
+    def test_the_skill_looks_for_a_quiet_check_before_anything_else(self):
+        with open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(re.findall(r"publish\.py ([a-z]+)", text), ["quiet"])
+        steps = text[text.index("## Before a check"):]
+        self.assertLess(steps.index("publish.py quiet"), steps.index("## A check"))
+        self.assertNotIn("references/", steps[:steps.index("## A check")])
+        for word in ("--runs", "--status", "--orders", "--no-orders", "as_file: true"):
+            self.assertIn(word, steps)
 
 
 if __name__ == "__main__":

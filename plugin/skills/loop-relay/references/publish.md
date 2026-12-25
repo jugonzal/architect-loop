@@ -13,6 +13,9 @@ versions only.
   with many files, wait 2 seconds before the next.
 - If a permission check or a tool refuses something, do not work around it. Go to step 4 with `--failed`.
 
+A check gets here only after the look in `SKILL.md`, which ends a check that has nothing to do. That one stores its
+check-in alone, and its `status_as_of` says when the stored status was last found to be right.
+
 ## 1. Check in, before anything else
 
 1. `db_list` the collection `runs` with `as_file: true` and `limit: 1000`. It answers with a file's path. If the answer
@@ -75,7 +78,8 @@ this check was not published. Add `--failed "<why>"` when something else stopped
 plain words, and never paste an order's text into the command. If the script could not read the list in step 1, pass
 `--version runs/latest=<version> --version runs/<run>=<version>` with the versions from `db_get`.
 
-It also deletes the oldest check-ins, and keeps the last 20.
+It also deletes the oldest check-ins, and keeps the last 20. Quiet checks delete none, so there may be
+more until the next whole check.
 
 ## What storage holds
 
