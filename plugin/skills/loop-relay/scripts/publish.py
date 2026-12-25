@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Prepare what a relay check stores: when it checked in, and the project's status in documents small enough to store.
 
-Usage, from the project's folder (or with --repo DIR), in this order:
+Usage, from the project's folder (or with --repo DIR). First, to see whether there is anything to do at all:
+    python3 publish.py quiet --runs FILE... --status FILE... (--orders FILE... | --no-orders)
+Then, unless it was quiet, in this order:
     python3 publish.py start     VERSIONS                       the check-in; prints the id of the run
     python3 publish.py status    --run ID VERSIONS              derive the status and split it into files
     python3 publish.py published --run ID                       after those files are stored: what to delete
@@ -14,6 +16,10 @@ VERSIONS says what storage holds now, since a write to an existing document must
                          status for status and compare
     --none-stored        the collection is empty
     --version PATH=N     start and end only: a version read another way
+
+quiet takes what db_list saved of each collection. It prints quiet: true with the one call that checks in, when no order
+waits, no other check is under way and storage holds the status derived now, but for its time. Otherwise it prints
+quiet: false with why, and has changed nothing.
 
 It prints one JSON object. `calls` holds the calls to make, in order: each names the tool and its files or ops, which
 are paths, ids and versions, never the status itself. Nothing is stored by this script.
@@ -39,9 +45,15 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOOP_STATUS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "loop-status", "scripts", "loop_status.py")
 
-_spec = importlib.util.spec_from_file_location("loop_relay_orders", os.path.join(HERE, "orders.py"))
-orders = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(orders)
+
+def beside(name):
+    spec = importlib.util.spec_from_file_location("loop_relay_" + name, os.path.join(HERE, name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+orders = beside("orders")
 
 STORE_LIMIT = 256 * 1024        # what storage takes for one document, in bytes
 LIMIT = STORE_LIMIT - 16 * 1024  # what this script writes at most, in case storage counts a little differently
@@ -208,10 +220,10 @@ def listing(text):
     return docs, more
 
 
-def stored(args, collection):
-    """What storage holds in a collection, {id: {version, data}}, as the options say."""
+def listed(paths):
+    """What storage holds in a collection, {id: {version, data}}, from every page of its list."""
     docs, last = {}, 0
-    for path in args.stored or []:
+    for path in paths:
         try:
             with open(path, encoding="utf-8") as f:
                 page, more = listing(f.read())
@@ -219,8 +231,14 @@ def stored(args, collection):
             raise Problem("The list of stored documents cannot be read: %s." % e)
         docs.update(page)
         last += not more
-    if args.stored and not last:
+    if paths and not last:
         raise Problem("The list of stored documents has another page: list it too, and give every file.")
+    return docs
+
+
+def stored(args, collection):
+    """What storage holds in a collection, {id: {version, data}}, as the options say."""
+    docs = listed(args.stored or [])
     for given in getattr(args, "version", None) or []:
         m = re.fullmatch(re.escape(collection) + r"/([A-Za-z0-9][A-Za-z0-9._-]*)=([1-9][0-9]*)", given)
         if not m:
@@ -316,8 +334,9 @@ class Run:
     def keep(self):
         save(os.path.join(self.folder, "run.json"), self.state)
 
-    def check_in(self, held, outcome, message):
-        """The calls that store this run as the latest and in the history."""
+    def check_in(self, held, outcome, message, alone=False):
+        """The calls that store this run as the latest and in the history. alone: this is its only check-in, so the
+        latest one in `held` is of a check before it."""
         doc = {"schema_version": 1, "started_at": self.state["started_at"],
                "finished_at": None if outcome == "running" else now(),
                "status_as_of": self.state["published_as_of"], "outcome": outcome, "message": message[:2000]}
@@ -328,7 +347,7 @@ class Run:
         size = save(path, doc)
         names = [self.id, "latest"]
         latest = held.get("latest", {}).get("data")
-        if outcome != "running" and isinstance(latest, dict) and latest.get("started_at") != doc["started_at"]:
+        if outcome != "running" and not alone and isinstance(latest, dict) and latest.get("started_at") != doc["started_at"]:
             names.remove("latest")  # another check started since, and the page shows that one
         return batches([(write("runs", n, path, held), size) for n in names])
 
@@ -339,6 +358,40 @@ def start(args):
     held = stored(args, "runs")
     run = Run.new(args.repo)
     return {"run": run.id, "calls": run.check_in(held, "running", "The desktop is checking now.")}
+
+
+def quiet(args):
+    """Whether there is nothing to do, and then the check-in that says so. What is cheap to tell comes first."""
+    def go_on(because):
+        return {"quiet": False, "because": because}
+
+    claim = beside("claim")
+    rows = {name: dict(doc, id=name) for name, doc in listed(args.orders or []).items()}
+    swept = claim.sweep(rows, datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None))
+    waiting = len(swept["queued"]) + len(swept["writes"]) + len(swept["unwritable"])
+    if waiting:
+        return go_on("orders that need this check: %d." % waiting)
+    if any(isinstance(r["data"], dict) and r["data"].get("state") == "taken" for r in rows.values()):
+        return go_on("an order is being worked on.")
+    runs = listed(args.runs)
+    latest = runs.get("latest", {}).get("data")
+    if not isinstance(latest, dict) or latest.get("outcome") != "done":
+        return go_on("the last check did not end well, is still under way, or is not there.")
+    held = listed(args.status)
+    text = derive(args.repo)
+    try:
+        doc = json.loads(text.decode("utf-8"))
+        split(doc)
+    except (ValueError, KeyError, TypeError) as e:
+        raise Problem("The status document has not the shape the relay knows: %s." % e)
+    changed = differences(held, doc, timed=False)
+    if changed:
+        return go_on("the stored status is not the one derived now: %s." % "; ".join(changed))
+    run = Run.new(args.repo)
+    run.state["published_as_of"] = doc["as_of"]
+    run.keep()
+    return {"quiet": True, "run": run.id, "calls": run.check_in(
+        runs, "done", "Nothing was queued and nothing had changed, so the page was left as it was.", alone=True)}
 
 
 def derive(repo):
@@ -421,6 +474,24 @@ def end(args):
             "calls": calls + deletes("runs", [n for n in history[KEEP_RUNS:] if n != run.id], held)}
 
 
+def differences(held, want, timed=True):
+    """How the status in storage differs from `want`, in words that hold none of either. timed: its as_of counts."""
+    try:
+        for name, doc in held.items():
+            if not isinstance(doc["data"], dict):
+                raise Problem("The list does not hold the text of %s." % name)
+        got = join({name: doc["data"] for name, doc in held.items()})
+        # Storage may order an object's fields its own way, so the order does not count.
+        out = [f for f in STATUS_FIELDS if (timed or f != "as_of")
+               and json.dumps(got[f], sort_keys=True) != json.dumps(want[f], sort_keys=True)]
+        named = {"index"} | {n for e in held["index"]["data"]["loops"] for n in [e["document"]] + e["concerns"]}
+        return out + ["%s is stored and the index does not name it" % n for n in sorted(set(held) - named)]
+    except Problem as e:
+        return [str(e)]
+    except (KeyError, TypeError) as e:
+        return ["A stored document has not the shape it was written with: %s" % e]
+
+
 def compare(args):
     run = Run.open(args.repo, args.run)
     attempt = run.state["attempt"]
@@ -429,26 +500,12 @@ def compare(args):
     with open(attempt["status"], encoding="utf-8") as f:
         want = json.load(f)
     held = stored(args, "status")
-    differences = []
-    try:
-        for name, doc in held.items():
-            if not isinstance(doc["data"], dict):
-                raise Problem("The list does not hold the text of %s." % name)
-        got = join({name: doc["data"] for name, doc in held.items()})
-        # Storage may order an object's fields its own way, so the order does not count.
-        differences = [f for f in STATUS_FIELDS
-                       if json.dumps(got[f], sort_keys=True) != json.dumps(want[f], sort_keys=True)]
-        named = {"index"} | {n for e in held["index"]["data"]["loops"] for n in [e["document"]] + e["concerns"]}
-        differences += ["%s is stored and the index does not name it" % n for n in sorted(set(held) - named)]
-    except Problem as e:
-        differences = [str(e)]
-    except (KeyError, TypeError) as e:
-        differences = ["A stored document has not the shape it was written with: %s" % e]
-    return {"run": run.id, "as_of": attempt["as_of"], "same": not differences, "documents": len(held),
-            "differences": differences}
+    found = differences(held, want)
+    return {"run": run.id, "as_of": attempt["as_of"], "same": not found, "documents": len(held),
+            "differences": found}
 
 
-COMMANDS = {"start": start, "status": status, "published": published, "end": end, "compare": compare}
+COMMANDS = {"quiet": quiet, "start": start, "status": status, "published": published, "end": end, "compare": compare}
 
 
 def main(argv=None):
@@ -457,6 +514,13 @@ def main(argv=None):
     for name in COMMANDS:
         sub = commands.add_parser(name)
         sub.add_argument("--repo", default=".", help="the project's checkout (default: .)")
+        if name == "quiet":
+            sub.add_argument("--runs", nargs="+", metavar="FILE", required=True, help="what db_list saved of runs")
+            sub.add_argument("--status", nargs="+", metavar="FILE", required=True, help="and of status")
+            group = sub.add_mutually_exclusive_group(required=True)
+            group.add_argument("--orders", nargs="+", metavar="FILE", help="and of orders")
+            group.add_argument("--no-orders", action="store_true", help="the collection orders is empty")
+            continue
         if name != "start":
             sub.add_argument("--run", required=True, help="the id that start printed")
         if name != "published":
@@ -469,7 +533,7 @@ def main(argv=None):
             sub.add_argument("--message", help="what became of the orders, in a sentence")
             sub.add_argument("--failed", help="why the check could not do its work")
     args = parser.parse_args(argv)
-    if args.command != "published":
+    if args.command not in ("published", "quiet"):
         given = [bool(args.stored or getattr(args, "version", None)), getattr(args, "none_stored", False)]
         if sum(given) != 1:
             parser.error("say what storage holds: --stored, --none-stored%s" % (

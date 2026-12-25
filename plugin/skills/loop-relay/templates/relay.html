@@ -739,6 +739,12 @@ function mixed() {
     ". If this stays, the last update stopped part-way.";
 }
 
+// When the status was last known to be right: when it was derived, or when a later check found it unchanged.
+function knownAt() {
+  const later = run && run.outcome === "done" ? at(run.status_as_of) : NaN;
+  return later > at(index.as_of) ? run.status_as_of : index.as_of;
+}
+
 function drawTop() {
   setText($("project"), index ? txt(index.project) : "Loop relay");
   const seen = $("seen");
@@ -760,7 +766,8 @@ function drawTop() {
   else setText(seen, runState === "ready" ? "Not checked in yet" : noDb || late ? "No answer from storage" : "Reading storage");
   seen.className = alarm ? "alarm" : "";
   setText($("said"), said);
-  setText($("asof"), index ? "Status from " + when(index.as_of) + ", " + ago(index.as_of) : "");
+  const known = index ? knownAt() : "";
+  setText($("asof"), index ? "Status from " + when(index.as_of) + ", " + ago(index.as_of) + (known === index.as_of ? "" : ". Found unchanged " + ago(known)) : "");
 
   const notices = [], keeps = kept ? "What you type is kept on this device." : "Copy anything you typed before you close this page.";
   const broken = [...sources.values()].find(s => s.error);
@@ -768,7 +775,7 @@ function drawTop() {
   else if (broken) notices.push("Storage stopped answering (" + broken.error + "), so this may be out of date. Reload the page to try again. " + keeps);
   else if (late) notices.push("Storage has not answered yet" + (index ? ", so this may be out of date" : "") + ". The page keeps trying. " + keeps);
   if (indexState === "unreadable") notices.push("The stored status is in a form this page cannot read. The page and the installed skills may be from different releases.");
-  if (index && Date.now() - at(index.as_of) > DAY) notices.push("This status is old: it was made " + ago(index.as_of) + ". Some of it may no longer be true. The next check on the desktop updates it.");
+  if (index && Date.now() - at(known) > DAY) notices.push("This status is old: it was " + (known === index.as_of ? "made " : "last found right ") + ago(known) + ". Some of it may no longer be true. The next check on the desktop updates it.");
   if (index) { const m = mixed(); if (m) notices.push(m); }
   const box = $("notices");
   if (box.textContent !== notices.join("")) box.replaceChildren(...notices.map(n => el("p", "", n)));

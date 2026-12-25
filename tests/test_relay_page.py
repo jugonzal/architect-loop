@@ -558,6 +558,23 @@ class ShowTest(PageCase):
         self.assertIn("This status is old", self.top(now="2026-10-21T15:01:00Z")["notices"])
         self.assertIn("This status is old", self.top(then="await pass(24 * 3600000)")["notices"], "an open page notices too")
 
+    def test_a_status_that_a_quiet_check_found_unchanged_is_not_old(self):
+        """phone-relay/quiet-checks C3."""
+        run = dict(fixture("documents", "run"), started_at="2026-10-23T09:59:00Z", finished_at="2026-10-23T10:00:00Z", status_as_of="2026-10-23T10:00:00Z")
+
+        def top(now, **changes):
+            return self.top(stored(extra={"runs/latest": dict(run, **changes)}), now=now)
+        got = top("2026-10-23T10:05:00Z")
+        self.assertEqual(got["notices"], "")
+        self.assertIn("Found unchanged 5 minutes ago", got["asof"])
+        self.assertIn("This status is old", top("2026-10-24T10:01:00Z")["notices"], "a day after the last quiet check")
+        for changes in ({"outcome": "failed"}, {"outcome": "running", "finished_at": None}, {"status_as_of": None}, {"status_as_of": "soon"}):
+            with self.subTest(changes):
+                got = top("2026-10-23T10:05:00Z", **changes)
+                self.assertIn("This status is old", got["notices"])
+                self.assertNotIn("Found unchanged", got["asof"])
+        self.assertNotIn("Found unchanged", self.top()["asof"], "a check that published the status itself")
+
     def test_each_state_and_result_of_an_order(self):
         result = {"text": "What came of it", "links": ["https://github.com/example/reports/pull/21"]}
         labels = {"queued": "Queued", "taken": "Taken", "done": "Done", "stopped": "Stopped", "interrupted": "Interrupted",
