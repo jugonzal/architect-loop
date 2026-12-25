@@ -1,5 +1,5 @@
 ---
-needs: [published-status, answer-orders, relay-page, phone-relay/D2, phone-relay/D6, phone-relay/D7, phone-relay/D8]
+needs: [published-status, answer-orders, relay-page, quiet-checks, phone-relay/D2, phone-relay/D6, phone-relay/D7, phone-relay/D8]
 touches: [plugin/skills/loop-relay/SKILL.md, plugin/skills/loop-relay/references/setup.md, docs/adopting.md, README.md, tests/test_relay_setup.py]
 effects: [a plugin release that has this skill cut and installed for the proofs (the owner cuts it; gates: release)]
 ships-to: main
