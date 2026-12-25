@@ -25,7 +25,8 @@ ships-to: main
   this cannot be checked from this repository): with no new commit on main and nothing queued, all five derived the
   same status, but for its time. Each stored all of it again.
 - Verified (those five checks' transcripts): each took 11 to 15 model turns and 19 to 23 tool calls, and read 0.8 to 1.2
-  million tokens, nearly all from the cache. Deriving the status took about 10 seconds and no tokens.
+  million tokens, nearly all from the cache. Deriving the status took 64 to 80 seconds
+  and no tokens.
 - Verified (the scheduled task tool's description, read 2026-12-25): a task has no condition to test before it starts a
   session, and the orders can be read only with the owner's Claude account. So a check cannot be skipped from outside:
   the session starts, and can only end early.
