@@ -54,4 +54,6 @@ Rollback: revert the PR and release. A concern can still name an old pull reques
 
 ## Evidence
 
+- 2026-12-25 · C2 · HOLDS · rung 1 · main @a3a29cb · On a real project of the owner's with 701 pull requests, read-only, with the code of main: 140 merged pull requests name a concern, and every one is linked except 5 that change only loop documents. No concern with merged work shows as ready or building, among 174. Three timed pairs against release 0.11.0, reading that project's pull requests, gave 0.8 s less, 4.9 s more and 18.4 s more. The last is over the limit of 15, and its cause was not caught, so each request was then timed in five more runs, which also read a second repository: the added requests took 4.8, 5.0, 5.4, 5.8 and 6.1 s, and none failed. The verdict rests on those five. A slow answer from GitHub can still make a single run longer. The project is private, so its pull requests are not listed here
+
 ## Shipped
