@@ -669,6 +669,51 @@ class WorldTest(unittest.TestCase):
             self.world.setup_gh(authenticated=True)
         self.assertEqual(doc, self.doc)
 
+    def test_older_pull_requests_give_the_same_board_as_recent_ones(self):
+        # live-board/older-prs-read C1: in both repositories, by branch and by body.
+        pages = {}
+        real = ls.Runner.run
+
+        def run(runner, argv, *args, **kwargs):
+            if argv[:3] != ["gh", "api", "graphql"]:
+                return real(runner, argv, *args, **kwargs)
+            given = dict(a.split("=", 1) for a in argv if a.startswith(("owner=", "name=")))
+            repo = "%s/%s" % (given["owner"], given["name"])
+            if repo not in pages:
+                pages[repo] = FakePages(0, nodes=[dict(
+                    pr, **dict(files={"nodes": pr["files"]}, commits={"nodes": [{"commit": {
+                        "statusCheckRollup": {"contexts": {"nodes": pr["statusCheckRollup"]}}}}]}))
+                    for pr in sorted(self.world.gh_prs(repo), key=lambda p: -p["number"])])
+            return pages[repo].run(argv)
+
+        with mock.patch.object(ls.Runner, "run", run), mock.patch.object(ls, "PR_LIMIT", 0):
+            facts = self.world.gather()
+        self.assertEqual(set(pages), {PROJECT, "example/tools"})
+        self.assertTrue(all(p.light and not p.asked for p in pages.values()))
+        self.assertTrue(pages[PROJECT].details)
+        doc = ls.derive(facts)
+        check_document(self, doc)
+        known = json.loads(json.dumps(self.doc))
+        for d in (doc, known):
+            for c in (c for l in d["loops"] for c in l["concerns"]):
+                for pr in c["inputs"]["prs"]:
+                    if pr["state"] != "open":
+                        pr["checks"] = "unknown"
+        self.assertEqual(doc, known)
+
+    def test_a_pull_request_names_work_by_its_branch_or_its_body_alone(self):
+        project = ls.Project(self.facts)
+
+        def names(head, body=""):
+            return project.names_work({"head": head, "body": body})
+
+        self.assertTrue(names("reports/queue"))
+        self.assertTrue(names("fix/typo", "Why.\n\nConcern: reports/queue\n"))
+        self.assertTrue(names("loop/imports"), "the branch of a loop in long-session mode, on its way to main")
+        self.assertFalse(names("fix/typo"))
+        self.assertFalse(names("reports/no-such-concern", "Concern: reports/none\n"))
+        self.assertFalse(names("fix/typo", "It mentions Concern: reports/queue in passing."))
+
     def test_while_github_is_down_pull_requests_are_unknown_and_the_advice_is_to_wait(self):
         self.world.setup_gh(authenticated=True, graphql_max_first=0)
         try:
@@ -1597,22 +1642,59 @@ class ChangesAnswerTest(unittest.TestCase):
 
 
 class FakePages:
-    """A Runner whose gh serves `total` pull requests, newest first. `fail(first, after)` may return an error."""
+    """A Runner whose gh serves `total` pull requests, newest first, or the `nodes` it is given. It answers with only the
+    fields a query asks for, as GitHub does. `fail(first, after)` may return an error for a page, and
+    `fail_details(numbers)` for a request that names pull requests one by one."""
 
-    def __init__(self, total, fail=lambda first, after: None):
-        self.total, self.fail, self.asked = total, fail, []
+    def __init__(self, total, fail=lambda first, after: None, nodes=None, fail_details=lambda numbers: None):
+        self.nodes = nodes or [full_node(total - i) for i in range(total)]
+        self.fail, self.fail_details = fail, fail_details
+        self.asked, self.light, self.details = [], [], []
 
-    def run(self, argv, timeout=None):
+    def run(self, argv, timeout=None, **_):
         given = dict(a.split("=", 1) for flag, a in zip(argv, argv[1:]) if flag in ("-f", "-F"))
+        query = given["query"]
+        if "pullRequests(" not in query:
+            return self.answer_details(query)
         first, after = int(given["first"]), int(given.get("after", 0))
-        self.asked.append((first, after))
+        light = "files(" not in query
+        (self.light if light else self.asked).append((first, after))
         error = self.fail(first, after)
         if error:
             return 1, "", error
-        end = min(after + first, self.total)
-        nodes = [{"number": self.total - i, "state": "OPEN"} for i in range(after, end)]
+        end = min(after + first, len(self.nodes))
+        nodes = [self.only(n, query) for n in self.nodes[after:end]]
         return 0, json.dumps({"data": {"repository": {"pullRequests": {
-            "nodes": nodes, "pageInfo": {"hasNextPage": end < self.total, "endCursor": str(end)}}}}}), ""
+            "nodes": nodes, "pageInfo": {"hasNextPage": end < len(self.nodes), "endCursor": str(end)}}}}}), ""
+
+    def answer_details(self, query):
+        asked = re.findall(r"(\w+): pullRequest\(number: (\d+)\) \{(.*?)(?=\w+: pullRequest\(|$)", query)
+        numbers = [int(n) for _, n, _ in asked]
+        self.details.append(numbers)
+        error = self.fail_details(numbers)
+        if error:
+            return 1, "", error
+        by_number = {n["number"]: n for n in self.nodes}
+        return 0, json.dumps({"data": {"repository": {
+            alias: self.only(by_number[int(n)], fields) for alias, n, fields in asked}}}), ""
+
+    @staticmethod
+    def only(node, query):
+        return {k: v for k, v in node.items() if re.search(r"\b%s\b" % k, query)}
+
+
+def full_node(number, **fields):
+    """A pull request as GitHub's GraphQL API holds it: closed, naming no concern, with checks that passed."""
+    return dict({
+        "number": number, "title": "Change %d" % number, "headRefName": "fix/%d" % number, "baseRefName": "main",
+        "state": "CLOSED", "isDraft": False, "body": "", "url": "https://github.com/%s/pull/%d" % (PROJECT, number),
+        "mergeCommit": None, "files": {"nodes": [{"path": "src/%d.py" % number}]},
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+            {"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS"}]}}}}]}}, **fields)
+
+
+def names_a_concern(pr):
+    return pr["head"].startswith("reports/") or "Concern: reports/" in pr["body"]
 
 
 class PullRequestPagesTest(unittest.TestCase):
@@ -1620,21 +1702,88 @@ class PullRequestPagesTest(unittest.TestCase):
 
     def read(self, run):
         with mock.patch.object(ls.time, "sleep") as sleep:
-            items, error = ls.list_pull_requests(run, PROJECT)
+            self.items, error = ls.list_pull_requests(run, PROJECT, names_a_concern)
         self.waits = [call.args[0] for call in sleep.call_args_list]
-        return [p["number"] for p in items], error
+        return [p["number"] for p in self.items], error
 
-    def test_the_newest_300_are_read_in_small_pages(self):
+    def test_the_newest_300_are_read_in_full_in_small_pages(self):
         run = FakePages(1000)
         self.assertEqual(self.read(run), (list(range(1000, 700, -1)), None))
         self.assertEqual(run.asked, [(50, n) for n in range(0, 300, 50)])
+        self.assertEqual({p["checks"] for p in self.items}, {"success"})
         run = FakePages(60)
         self.assertEqual(self.read(run), (list(range(60, 0, -1)), None))
-        self.assertEqual(len(run.asked), 2)
+        self.assertEqual((len(run.asked), run.light, run.details), (2, [], []))
         self.assertEqual(self.read(FakePages(0)), ([], None))
+        run = FakePages(300)
+        self.assertEqual(len(self.read(run)[0]), 300)
+        self.assertEqual((run.light, run.details), ([], []), "nothing is older than the newest 300")
+
+    # live-board/older-prs-read C1.
+
+    def old(self, *special, total=700, **fakes):
+        """`total` pull requests, of which the `special` ones are as given."""
+        nodes = {n: full_node(n) for n in range(1, total + 1)}
+        nodes.update({n["number"]: n for n in special})
+        return FakePages(0, nodes=[nodes[n] for n in sorted(nodes, reverse=True)], **fakes)
+
+    def test_an_older_one_that_names_a_concern_is_read_to_the_end_of_the_list(self):
+        run = self.old(
+            full_node(350, headRefName="reports/queue", state="MERGED", mergeCommit={"oid": "A" * 40}),
+            full_node(1, body="Done.\n\nConcern: reports/worker\n", state="MERGED", mergeCommit={"oid": "b" * 40}))
+        numbers, error = self.read(run)
+        self.assertEqual((numbers, error), (list(range(700, 400, -1)) + [350, 1], None))
+        self.assertEqual(run.light, [(100, n) for n in range(300, 700, 100)])
+        self.assertEqual(run.details, [[350, 1]], "one request reads what is left of both")
+        queue, worker = self.items[-2:]
+        self.assertEqual((queue["head"], queue["state"], queue["merge_commit"], queue["files"]),
+                         ("reports/queue", "merged", "a" * 40, ["src/350.py"]))
+        self.assertIn("Concern: reports/worker", worker["body"])
+        self.assertEqual(worker["files"], ["src/1.py"])
+
+    def test_checks_of_an_older_one_are_read_while_it_is_open_and_unknown_after(self):
+        run = self.old(full_node(9, headRefName="reports/a", state="MERGED"), full_node(8, state="OPEN"),
+                       full_node(7, headRefName="reports/b"))
+        self.assertEqual(self.read(run)[0][-3:], [9, 8, 7])
+        self.assertEqual([(p["checks"], p["files"]) for p in self.items[-3:]], [
+            ("unknown", ["src/9.py"]), ("success", ["src/8.py"]), ("unknown", ["src/7.py"])])
+
+    def test_many_older_ones_are_asked_for_in_bounded_requests(self):
+        run = self.old(*[full_node(n, headRefName="reports/x%d" % n) for n in range(1, 121)])
+        self.assertEqual(self.read(run), (list(range(700, 400, -1)) + list(range(120, 0, -1)), None))
+        self.assertEqual([len(numbers) for numbers in run.details], [50, 50, 20])
+
+    def test_an_older_page_too_heavy_is_split_without_losing_or_repeating_any(self):
+        special = [full_node(n, headRefName="reports/x%d" % n) for n in range(1, 401)]
+        run = self.old(*special, fail=lambda first, after: "gh: HTTP 502" if after >= 400 and first > 30 else None,
+                       fail_details=lambda numbers: "gh: HTTP 502" if len(numbers) > 20 else None)
+        self.assertEqual(self.read(run), (list(range(700, 0, -1)), None))
+        self.assertEqual(run.light[:4], [(100, 300), (100, 400), (50, 400), (25, 400)])
+        self.assertEqual([len(n) for n in run.details[:4]], [50, 25, 12, 12])
+
+    def test_an_older_part_that_cannot_be_read_leaves_the_whole_list_unread(self):
+        special = full_node(5, headRefName="reports/a")
+        run = self.old(special, fail=lambda first, after: "gh: HTTP 502" if after >= 600 else None)
+        self.assertEqual(self.read(run), ([], "gh: HTTP 502"))
+        self.assertEqual(len(run.light), 4 + len(ls.PR_RETRY_WAITS))
+        run = self.old(special, fail_details=lambda numbers: "gh: HTTP 502")
+        self.assertEqual(self.read(run), ([], "gh: HTTP 502"))
+        self.assertEqual(len(run.details), 1 + len(ls.PR_RETRY_WAITS))
+        run = self.old(special, fail_details=lambda numbers: "gh: Bad credentials (HTTP 401)")
+        self.assertEqual(self.read(run), ([], "gh: Bad credentials (HTTP 401)"))
+        self.assertEqual(len(run.details), 1)
+
+    def test_an_older_one_that_github_answers_without_is_an_error(self):
+        for answer in ("", "[]", '{"data": {"repository": null}}', '{"data": {"repository": {}}}',
+                       '{"data": {"repository": {"p5": null}}}'):
+            run = self.old(full_node(5, headRefName="reports/a"))
+            run.answer_details = lambda query: (0, answer, "")
+            numbers, error = self.read(run)
+            self.assertEqual(numbers, [], answer)
+            self.assertIn("no list", error)
 
     def test_a_page_too_heavy_is_split_without_losing_or_repeating_any(self):
-        run = FakePages(1000, lambda first, after: "gh: HTTP 502" if after >= 100 and first > 12 else None)
+        run = FakePages(1000, lambda first, after: "gh: HTTP 502" if 300 > after >= 100 and first > 12 else None)
         self.assertEqual(self.read(run), (list(range(1000, 700, -1)), None))
         self.assertEqual(run.asked[:5], [(50, 0), (50, 50), (50, 100), (25, 100), (12, 100)])
         self.assertEqual(self.waits, [1, 3])
@@ -1694,6 +1843,13 @@ class SkillTest(unittest.TestCase):
         self.assertIn("[scripts/loop_status.py](scripts/loop_status.py)", self.skill)
         for words in ("gather", "derive --facts", "--json"):
             self.assertIn(words, self.skill)
+
+    def test_step_1_reads_pull_requests_of_any_age(self):
+        """live-board/older-prs-read C1."""
+        step_1 = re.search(r"^1\. \*\*Gather facts once, read-only\.\*\*(.*?)^\d+\. \*\*", self.skill, re.M | re.S).group(1)
+        self.assertNotIn("the newest 300 in every state", step_1)
+        self.assertRegex(step_1, r"older\s+ones")
+        self.assertNotIn("--limit 300 --json <fields>` three times", step_1)
 
     def test_the_table_has_the_rule_for_another_repository_and_a_loop_unknown(self):
         """command-center/D19 and D37."""

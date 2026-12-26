@@ -53,14 +53,18 @@ If the script cannot run, gather the same facts with the commands below and appl
      `LOOP.md` are read as they are on that commit, never from the working tree.
    - For each environment in `LOOP.md` §3 that agents may read, its served commit, using its command. If the
      command fails or is missing, the environment's state is *unknown*. Say so, and never guess.
-   - Pull requests, the newest 300 in every state: `gh api graphql`, 50 a page. A page that GitHub fails to answer
-     (a 5xx or a timeout) is asked for again up to three times, at half the size each time; if it still fails, the
-     whole list is unreadable. Repeat for any other repository named in a `touches` or `prs` entry, and fetch any PR
-     listed in a `prs` entry that the list did not return with `gh pr view <n> --json <the fields below>`. By hand,
-     never ask for every field at once, because GitHub often answers that with a 502. Run
-     `gh pr list --state all --limit 300 --json <fields>` three times and join the answers by number: with
-     `number,title,headRefName,baseRefName,state,isDraft,mergeCommit,body,url`, with `number,files`, and with
-     `number,statusCheckRollup`.
+   - Pull requests in every state, however old: `gh api graphql`, the newest 300 in full, 50 a page, then the older
+     ones without their changed files and checks, 100 a page. Of the older ones, the open ones and those that name a
+     concern (by branch, or by a `Concern:` line) are kept, and their changed files are read, 50 pull requests a
+     request. Checks are read only for the open ones; the others' are `unknown`. A request that GitHub fails to answer
+     (a 5xx or a timeout) is made again up to three times, at half the size each time; if any still fails, the whole
+     list is unreadable. Repeat for any other repository named in a `touches` or `prs` entry, and fetch any PR listed
+     in a `prs` entry that the list did not return with `gh pr view <n> --json <the fields below>`. By hand, never ask
+     for every field at once, because GitHub often answers that with a 502. Run
+     `gh pr list --state all --limit <n> --json <fields>` three times and join the answers by number: with
+     `number,title,headRefName,baseRefName,state,isDraft,mergeCommit,body,url` and a limit above the number of pull
+     requests, then with `number,files` and with `number,statusCheckRollup`, both with a limit of 300. For an older one
+     that names a concern, run `gh pr view <n> --json files`, and add `statusCheckRollup` if it is open.
    - Commits on main that carry a trailer: `git log origin/<main> --format='%H%x09%(trailers:key=Concern,valueonly,separator=%x2C)'`.
    - CI for the main branch's head, from `LOOP.md` §4 or `gh run list --commit <sha>`.
    - The answers to the questions steps 3, 4 and 8 ask of git: `git merge-base --is-ancestor`,
