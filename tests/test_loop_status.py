@@ -639,7 +639,8 @@ class WorldTest(unittest.TestCase):
         self.assertIsNone(dates["error"])
         self.assertEqual(set(dates["loops"]), {l["id"] for l in self.doc["loops"]})
         self.assertEqual(set(dates["heads"]), set(self.facts["branches"]["heads"]))
-        self.assertEqual({t.get("date") for t in self.facts["trailers"]["commits"]}, {"2026-10-13"})
+        self.assertEqual(set(dates["commits"]), {t["sha"] for t in self.facts["trailers"]["commits"]})
+        self.assertEqual(set(dates["commits"].values()), {"2026-10-13"})
         self.assertEqual(set(dates["loops"].values()), {"2026-10-13"})
         self.assertFalse([l["id"] for l in self.doc["loops"] if "quiet" in l])
         later = ls.derive(dict(self.facts, as_of="2026-12-21T09:00:00Z"))
@@ -1483,7 +1484,7 @@ class QuietLoopsTest(unittest.TestCase):
         """A loop named loop whose documents changed `days` ago, with one concern designed and not built."""
         m = Mini()
         m.concern("loop/thing", concern_md(**dict({"decisions": ["| D1 | Build it. | Ana, 2026-08-01 | |"]}, **concern)))
-        m.dates = {"loops": {"loop": self.day(days)}, "heads": {}, "error": None}
+        m.dates = {"loops": {"loop": self.day(days)}, "heads": {}, "commits": {}, "error": None}
         return m
 
     def quiet(self, m, loop_id="loop"):
@@ -1502,7 +1503,8 @@ class QuietLoopsTest(unittest.TestCase):
         m.land("loop/thing", 1)
         m.prs[PROJECT][-1]["mergedAt"] = self.day(45) + "T10:00:00Z"
         self.assertEqual(self.quiet(m)["since"], self.day(45), "a merged pull request")
-        m.trailers.append({"sha": sha_of("direct"), "concerns": ["loop/thing"], "date": self.day(40)})
+        m.trailers.append({"sha": sha_of("direct"), "concerns": ["loop/thing"]})
+        m.dates["commits"][sha_of("direct")] = self.day(40)
         m.commit("direct")
         self.assertEqual(self.quiet(m)["since"], self.day(40), "a commit on main with the trailer")
         m.branches["loop/thing"] = sha_of("loop/thing-1-work")
@@ -1667,7 +1669,7 @@ class QuietLoopsTest(unittest.TestCase):
         self.assertFalse(self.quiet(m)["closing"])
         m = Mini()
         m.loop("loop")
-        m.dates = {"loops": {"loop": self.day(40)}, "heads": {}, "error": None}
+        m.dates = {"loops": {"loop": self.day(40)}, "heads": {}, "commits": {}, "error": None}
         self.assertFalse(self.quiet(m)["closing"], "a loop with no concerns has nothing live")
 
     def test_the_board_asks_about_the_loop_with_the_most_cards_first(self):
@@ -1700,7 +1702,8 @@ class QuietLoopsTest(unittest.TestCase):
         m.land("loop/thing", 2)
         m.prs[PROJECT][-1]["mergedAt"] = self.day(19) + "T10:00:00Z"
         m.commit("direct")
-        m.trailers.append({"sha": sha_of("direct"), "concerns": ["loop/thing"], "date": self.day(5)})
+        m.trailers.append({"sha": sha_of("direct"), "concerns": ["loop/thing"]})
+        m.dates["commits"][sha_of("direct")] = self.day(5)
         found = drift(m)
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["where"], "docs/loops/loop/README.md, parked")

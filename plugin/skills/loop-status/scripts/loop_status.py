@@ -1855,7 +1855,7 @@ class Derivation:
         if loop.long_session and loop.branch in self.p.heads:
             branches.append(loop.branch)
         days += [(dates.get("heads") or {}).get(name) for name in branches]
-        committed = {commit["sha"]: commit.get("date") for commit in trailers.get("commits") or []}
+        committed = dates.get("commits") or {}
         for c in loop.concerns:
             if any(pr["state"] == "open" for pr in c.prs):
                 return today
@@ -1904,8 +1904,7 @@ class Derivation:
         decision = self.p.shared_decision(loop.id, loop.parked)
         if not decision or not decision["date"]:
             return None, []
-        committed = {commit["sha"]: commit.get("date") or "" for commit in
-                     (self.p.facts.get("trailers") or {}).get("commits") or []}
+        committed = (self.p.facts.get("dates") or {}).get("commits") or {}
         work = []
         for c in loop.concerns:
             work += [pr_name(pr, self.p.project) for pr in c.prs if (pr.get("merged_at") or "")[:10] > decision["date"]
@@ -2652,14 +2651,15 @@ def gather(root=".", project=None, as_of=None, fetch=True, env=None, main=None):
     facts["branches"] = {"heads": heads if code == 0 else None, "error": None if code == 0 else last_line(err, code)}
     code, out, err = run.run(["git", "log", sha, "--name-only",
                               "--format=%x00%H%x09%ct%x09%(trailers:key=Concern,valueonly,separator=%x2C)"])
-    commits = []
+    commits, committed = [], {}
     for record in out.split("\0"):
         head, _, paths = record.partition("\n")
         commit, _, rest = head.partition("\t")
         stamp, _, refs = rest.partition("\t")
         refs = [r.strip() for r in refs.split(",") if r.strip()]
         if refs:
-            commits.append({"sha": commit, "concerns": refs, "date": day_of(stamp),
+            committed[commit] = day_of(stamp)
+            commits.append({"sha": commit, "concerns": refs,
                             "files": [p for p in paths.splitlines() if p.strip()]})
     facts["trailers"] = {"commits": commits, "error": None if code == 0 else last_line(err, code)}
     code, out, err = run.run(["git", "log", "--first-parent", sha, "--format=%H%x09%s"])
@@ -2681,7 +2681,7 @@ def gather(root=".", project=None, as_of=None, fetch=True, env=None, main=None):
             if m:
                 moved.setdefault(m.group(1), day_of(stamp))
     facts["dates"] = {"loops": {p.split("/")[2]: moved.get(p.split("/")[2]) for p in files if p != "LOOP.md"},
-                      "heads": {name: day_of(stamp) for name, _, stamp in rows},
+                      "heads": {name: day_of(stamp) for name, _, stamp in rows}, "commits": committed,
                       "error": None if code == 0 else last_line(err, code)}
 
     # check_loop_pr.sh on each open loop-document pull request, in a throwaway clone.
