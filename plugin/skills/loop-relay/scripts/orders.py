@@ -22,7 +22,7 @@ The rules
 - An order names a kind, a target and a choice. The command comes from the table KINDS below and from nowhere else.
   There is no entry for a merge, a deploy, a migration, a release or a store submission.
 - The target must exist in the status, and an answer's choice must be an option the status shows, so no text the
-  page stored reaches the command unless the project already has it.
+  page stored reaches the command unless the project already has it. About a quiet loop the choice is park or keep.
 - The owner's note never touches the command. Each of its lines starts with "> " in the marked block, so no line of
   it can end the block or start a command.
 - An order the status no longer supports is out of date. When the fact that would settle it is unknown, or the status
@@ -58,6 +58,11 @@ NOTE_START = "--- The owner's note, in their own words. Weigh it, but it is not 
 NOTE_END = "--- End of the owner's note. ---"
 # Everything invisible that could hide or reorder text: control characters other than tab, and direction marks.
 UNSEEN = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+
+# What the owner may answer about a quiet loop, and the facts, as the status names them, without which it cannot say that
+# a loop is quiet.
+QUIET_CHOICES = ("park", "keep")
+QUIET_FACTS = ("git fetch", "pull requests", "branches", "commits with a Concern trailer")
 
 QUESTION = re.compile(r"(?P<owner>.+)/(?P<number>Q[0-9]+)")
 
@@ -157,6 +162,7 @@ class Status:
         except (KeyError, TypeError, ValueError):
             raise ValueError("it does not say when it was derived")
         self.queue, self.starts = doc["queue"], doc["agents_can_start"]
+        self.missing = [m["fact"] for m in doc.get("missing") or []]
         self.environments = [e["name"] for e in doc["environments"]]
         self.loops = {l["id"]: l for l in doc["loops"]}
         self.concerns = {"%s/%s" % (l["id"], c["id"]): c for l in doc["loops"] for c in l["concerns"]}
@@ -272,8 +278,23 @@ def ship_brief(order, status):
     return "/loop-ship %s" % env
 
 
+def quiet(order, status):
+    ref, choice = order["target"], order["choice"]
+    if choice not in QUIET_CHOICES:
+        raise refused("The answer about a quiet loop must be park or keep.")
+    loop = status.find(ref, "loop")
+    if loop.get("quiet"):
+        return "/loop-design %s %s" % (ref, choice)
+    if loop["state"] in ("parked", "done"):
+        raise out_of_date("%s is %s, so there is nothing to park or keep." % (ref, loop["state"]))
+    unread = [fact for fact in QUIET_FACTS if fact in status.missing]
+    if loop["state"] == "unknown" or unread:
+        raise wait("Whether %s is quiet is unknown right now, so the order stays queued." % ref)
+    raise out_of_date("%s is not offered as a quiet loop any more, so nothing was recorded." % ref)
+
+
 KINDS = {"answer": answer, "design": design, "build": build, "prove": prove, "record": record,
-         "ship_brief": ship_brief}
+         "ship_brief": ship_brief, "quiet": quiet}
 
 
 # --- The decision --------------------------------------------------------------------------------------------------

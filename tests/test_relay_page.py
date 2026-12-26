@@ -8,6 +8,8 @@ saw. Every order the page writes is checked with orders.py, the script that turn
 - C2: the page shows the last check-in, each order's state and result, an old status, and storage that does not answer.
 - phone-relay/loop-filter: the owner sees one loop's cards at a time, the choice is remembered, and what is hidden is
   counted and kept.
+- phone-relay/quiet-loops-on-phone: a loop that stopped moving has a card that says what parking hides, and takes Park
+  or Keep and nothing else.
 - C3: stored text is only ever text, links are https only, nothing offers a merge or a deploy, and the page asks for
   storage that only its owner reads and writes.
 
@@ -808,6 +810,118 @@ class FilterTest(PageCase):
         self.assertFalse(self.drive("return visible($('loop'))", {})["out"])
 
 
+class QuietTest(PageCase):
+    """phone-relay/quiet-loops-on-phone, C1: one card for each quiet loop, with Park and Keep as its only answers."""
+
+    def docs(self, extra=None, **changes):
+        docs = stored(fixture("status", "quiet"), extra)
+        for loop, quiet in changes.items():
+            if quiet is None:
+                del docs["status/loop." + loop]["loop"]["quiet"]
+            else:
+                docs["status/loop." + loop]["loop"]["quiet"].update(quiet)
+        return docs
+
+    def test_one_card_for_each_quiet_loop_the_most_cards_first(self):
+        got = self.drive("return {cards: cardsIn('quiet').map(text), first: all(doc.body).filter(e => e.tagName === 'SECTION' && visible(e)).map(e => e.id)}",
+                         self.docs())["out"]
+        self.assertEqual(len(got["cards"]), 2)
+        self.assertEqual(got["first"], ["quiet", "needs", "start", "orders"])
+        exports, search = got["cards"]
+        for part in ("exports", "Reports leave as spreadsheets", "August", "15", "2026", "3 cards", "no steps"):
+            self.assertIn(part, exports)
+        claim = concern_claim(fixture("status", "quiet"), "old-part", "C1")
+        self.assertIn("exports/old-part/C1: " + claim, exports)
+        self.assertIn("report-pipeline/dashboard", exports)
+        self.assertNotIn("closes", exports)
+        for part in ("search", "September", "no cards", "1 step", "closes", "search/old-part/C1: " + claim, "search/G1: A report requested"):
+            self.assertIn(part, search)
+        self.assertNotIn("Prove:", search)
+        self.assertNotIn("contradicted", search)
+
+    def test_park_and_keep_are_the_only_answers_and_neither_is_chosen(self):
+        got = self.drive("return cardsIn('quiet').map(c => radios(c).map(r => [text(within(r.parentNode, 'B')[0]), r.checked]))", self.docs())["out"]
+        self.assertEqual(got, [[["Park", False], ["Keep", False]]] * 2)
+
+    def test_each_answer_becomes_its_command(self):
+        status = fixture("status", "quiet")
+        for words, loop, command in (("Park", "exports", "/loop-design exports park"), ("Keep", "search", "/loop-design search keep")):
+            with self.subTest(words):
+                got = self.drive("const c = card('quiet', input.loop); choose(c, input.words); tap(button(c, 'Add a note')); type(field(c), 'Not this year');"
+                                 "tap(button(c, 'Queue')); await settle(); return {card: text(c), orders: text('orders'), again: !!button(c, 'Queue')}",
+                                 self.docs(), loop=loop, words=words)
+                self.assertEqual(len(got["writes"]), 1)
+                body = got["writes"][0]["body"]
+                self.assertEqual((body["kind"], body["target"], body["choice"], body["note"]), ("quiet", loop, words.lower(), "Not this year"))
+                self.assertEqual(self.command(body, status), command)
+                self.assertIn(": %s." % words, got["out"]["card"])
+                self.assertIn("%s %s" % (words, loop), got["out"]["orders"])
+                self.assertFalse(got["out"]["again"])
+
+    def test_words_alone_are_not_an_answer(self):
+        got = self.drive("const c = card('quiet', 'exports'); tap(button(c, 'Add a note')); type(field(c), 'park it'); tap(button(c, 'Queue')); return text(c)",
+                         self.docs())
+        self.assertEqual(got["writes"], [])
+        self.assertIn("Choose Park or Keep", got["out"])
+
+    def test_a_loop_has_one_answer_at_a_time(self):
+        waiting = an_order(kind="quiet", target="exports", choice="park")
+        got = self.drive("const c = card('quiet', 'exports'); return {text: text(c), radios: radios(c).length}", self.docs({"orders/o1": waiting}))["out"]
+        self.assertIn(": Park.", got["text"])
+        self.assertIn("Cancel this order", got["text"])
+        self.assertEqual(got["radios"], 0)
+
+    def test_the_section_is_there_only_while_something_is_quiet(self):
+        for docs in (stored(), self.docs(exports=None, search=None)):
+            self.assertFalse(self.drive("return visible($('quiet'))", docs)["out"])
+        got = self.drive("""put('status/loop.exports', {...clone(store.docs.get('status/loop.exports')), loop: {id: 'exports', concerns: []}}); await settle();
+            return cardsIn('quiet').length""", self.docs())
+        self.assertEqual(got["out"], 1)
+
+    def test_a_loop_whose_claims_all_hold_says_so(self):
+        got = self.drive("return text(card('quiet', 'search'))", self.docs(search={"unproven": []}))["out"]
+        self.assertIn("closes", got)
+        self.assertIn("Every claim and goal is proven", got)
+
+    def test_the_filter_and_its_counts_apply(self):
+        got = self.drive(FilterTest.LOOPS + "const all = loops(); await pick('search'); return {all, ids: ids('quiet'), more: text('quiet-more')}", self.docs())["out"]
+        self.assertIn(["exports", "exports (1)"], got["all"])
+        self.assertEqual(([i.split()[-1] for i in got["ids"]], got["more"]), (["search"], "1 more in 1 other loop Show all"))
+        got = self.drive(FilterTest.LOOPS + "await pick('report-pipeline'); const n = cardsIn('quiet').length, said = text('quiet'); tap(button($('quiet'), 'Show all'));"
+                         "await settle(); return {n, said, after: cardsIn('quiet').length, focus: doc.activeElement.id}", self.docs())["out"]
+        self.assertEqual((got["n"], got["after"], got["focus"]), (0, 2, "quiet-h"))
+        self.assertIn("No quiet loops in report-pipeline.", got["said"])
+
+    def test_words_come_back_after_a_reload_and_are_never_called_gone_while_loading(self):
+        kept = self.drive("const c = card('quiet', 'exports'); choose(c, 'Keep'); tap(button(c, 'Add a note')); type(field(c), 'half a sent')", self.docs())["local"]
+        got = self.drive("const c = card('quiet', 'exports'); return {value: field(c).value, checked: radios(c).map(r => r.checked), text: text('quiet')}",
+                         self.docs(), local=kept)["out"]
+        self.assertEqual((got["value"], got["checked"]), ("half a sent", [False, True]))
+        self.assertNotIn("no longer waiting", got["text"])
+        # Storage has the index but has not given that loop's part yet.
+        got = self.drive("""const index = clone(store.docs.get('status/index')); index.loops.find(l => l.id === 'exports').document = 'loop.late';
+            store.mode = 'silent'; store.docs.set('status/index', index); for (const l of store.listeners) if (l.mine('status/index')) l.next(l.snap());
+            await settle(); return {n: cardsIn('quiet').length, text: text('quiet')}""", self.docs(), local=kept)["out"]
+        self.assertEqual(got["n"], 1)
+        self.assertNotIn("no longer waiting", got["text"])
+        got = self.drive("return text('quiet')", self.docs(exports=None, search=None), local=kept)["out"]
+        self.assertIn("no longer waiting", got)
+
+    def test_what_storage_holds_cannot_break_or_steer_the_card(self):
+        evil = "<img src=x onerror=alert(1)>"
+        for quiet in (7, "x", [], {}, {"since": evil, "cards": evil, "steps": -1, "closing": "no", "contradictions": evil, "needed_by": [7, evil], "unproven": None}):
+            docs = self.docs()
+            docs["status/loop.exports"]["loop"]["quiet"] = quiet
+            with self.subTest(str(quiet)):
+                got = self.drive("return {n: cardsIn('quiet').length, text: text('quiet')}", docs)
+                self.assertNotIn("IMG", got["tags"])
+                self.assertNotIn("closes", got["out"]["text"].split("search")[0])
+        docs = self.docs()
+        docs["status/loop.exports"]["loop"]["id"] = "exports park"
+        got = self.drive("for (const c of cardsIn('quiet')) { const b = button(c, 'Queue'); if (b) { if (radios(c)[0]) choose(c, 'Park'); tap(b); } }", docs)
+        self.assertEqual([w["body"]["target"] for w in got["writes"]], ["search"])
+
+
 EVIL = ['<script>alert(1)</script>', '<img src=x onerror="alert(1)">', '" onclick="alert(1)', "</textarea></script><b>x</b>", "{{7*7}}${alert(1)}"]
 BAD_LINKS = ["javascript:alert(1)", " javascript:alert(1)", "http://example.com/", "data:text/html,<script>alert(1)</script>", "//example.com", "https://",
              "https://user:pass@example.com/", "https://a b", 'https://example.com/"onclick=', "https://exa\nmple.com", "HTTPS:javascript", None, 7, {"a": 1}]
@@ -917,7 +1031,7 @@ class TemplateTest(unittest.TestCase):
 
     def test_no_control_merges_or_deploys_and_no_project_is_named(self):
         script = self.tree.scripts["page"]
-        self.assertEqual(set(re.findall(r'kind: "(\w+)"', script)), {"answer", "record", "ship_brief", "prove"})
+        self.assertEqual(set(re.findall(r'kind: "(\w+)"', script)), {"answer", "record", "ship_brief", "prove", "quiet"})
         for ask in re.findall(r'spec\.ask = "([^"]+)"', script):
             self.assertRegex(ask, "^Queue ")
         for name in ("jugonzal", "architect-loop", "github.com", "claude.ai"):

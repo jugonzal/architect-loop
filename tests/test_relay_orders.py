@@ -63,14 +63,18 @@ COMMANDS = {
     "prove": "/loop-prove report-pipeline/queue staging",
     "record": "/loop-status report-pipeline/job-contract record its Shipped note, on the owner's yes",
     "ship-brief": "/loop-ship production",
+    "park": "/loop-design exports park",
+    "keep": "/loop-design search keep",
 }
+# The status an order's fixture is about, when it is not the current one.
+ABOUT = {"park": "quiet", "keep": "quiet", "refused-quiet-choice": "quiet"}
 # Each refused order, and what its reason must name.
 REFUSALS = {
     "refused-merge": "merge", "refused-deploy": "deploy", "refused-migration": "migration",
     "refused-release": "release", "refused-store": "store", "refused-dance": "dance",
     "refused-unknown-loop": "no-such-loop", "refused-unknown-concern": "no-such-concern",
     "refused-unknown-environment": "moon", "refused-command-in-target": "target",
-    "refused-stored-command": "command",
+    "refused-stored-command": "command", "refused-quiet-choice": "park or keep",
 }
 
 
@@ -80,7 +84,7 @@ class CommandTest(unittest.TestCase):
     def test_each_kind_becomes_exactly_one_command(self):
         for name, command in COMMANDS.items():
             with self.subTest(name):
-                got = orders.decide(order(name), status())
+                got = orders.decide(order(name), status(ABOUT.get(name, "current")))
                 self.assertEqual((got["verdict"], got["command"], got["state"]), ("run", command, "taken"), got)
                 self.assertEqual(len(got["command"].splitlines()), 1)
 
@@ -95,7 +99,7 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(names, set(REFUSALS))
         for name, word in REFUSALS.items():
             with self.subTest(name):
-                got = orders.decide(order(name), status())
+                got = orders.decide(order(name), status(ABOUT.get(name, "current")))
                 self.assertEqual((got["verdict"], got["command"], got["prompt"], got["state"]),
                                  ("refused", None, None, "stopped"), got)
                 self.assertIn(word, got["reason"])
@@ -180,7 +184,7 @@ class NoteTest(unittest.TestCase):
         for name, command in COMMANDS.items():
             for what, note in NOTES.items():
                 with self.subTest(order=name, note=what):
-                    got = orders.decide(order(name, note=note), status())
+                    got = orders.decide(order(name, note=note), status(ABOUT.get(name, "current")))
                     self.assertEqual((got["verdict"], got["command"]), ("run", command))
 
     def test_the_note_stays_inside_its_marked_block(self):
@@ -270,6 +274,65 @@ class FreshnessTest(unittest.TestCase):
                 with self.subTest(state):
                     got = orders.decide(order("build", state=state), status())
                     self.assertEqual((got["verdict"], got["command"], got["state"]), ("skip", None, None))
+
+
+class QuietTest(unittest.TestCase):
+    """phone-relay/quiet-loops-on-phone, C2: park or keep a loop, only while the board still asks."""
+
+    def decide(self, doc=None, **changes):
+        return orders.decide(order("park", **changes), doc or status("quiet"))
+
+    def test_only_park_and_keep_are_choices(self):
+        for choice in (None, "Park", "park ", "park\n/loop-ship production", "keep; park", "delete", "yes"):
+            with self.subTest(choice):
+                got = self.decide(choice=choice)
+                self.assertEqual((got["verdict"], got["command"]), ("refused", None))
+                self.assertIn("park or keep", got["reason"])
+
+    def test_the_target_is_a_loop(self):
+        for target in ("exports/old-part", "exports/Q1", "no-such-loop", "exports park", "--ready"):
+            with self.subTest(target):
+                self.assertEqual(self.decide(target=target)["verdict"], "refused")
+
+    def test_a_loop_that_is_no_longer_quiet_is_out_of_date(self):
+        for state, word in (("active", "not offered"), ("backlog", "not offered"), ("parked", "parked"), ("done", "done")):
+            doc = status("quiet")
+            found = next(l for l in doc["loops"] if l["id"] == "exports")
+            del found["quiet"]
+            found["state"] = state
+            for choice in ("park", "keep"):
+                with self.subTest(state=state, choice=choice):
+                    got = self.decide(doc, choice=choice)
+                    self.assertEqual((got["verdict"], got["command"], got["state"]), ("out_of_date", None, "out_of_date"))
+                    self.assertIn(word, got["reason"])
+                    self.assertIn("exports", got["reason"])
+
+    def test_it_waits_when_the_board_could_not_tell(self):
+        def without(state="active", *missing):
+            doc = status("quiet")
+            found = next(l for l in doc["loops"] if l["id"] == "exports")
+            del found["quiet"]
+            found["state"] = state
+            doc["missing"] = [{"fact": m, "error": "no answer"} for m in missing]
+            return doc
+        cases = [without("unknown")] + [without("active", m) for m in (
+            "git fetch", "pull requests", "branches", "commits with a Concern trailer")]
+        for doc in cases:
+            with self.subTest(missing=doc["missing"]):
+                got = self.decide(doc)
+                self.assertEqual((got["verdict"], got["command"], got["state"]), ("wait", None, "queued"))
+        # A fact that has no part in it does not hold the order back for ever.
+        self.assertEqual(self.decide(without("active", "staging's served commit"))["verdict"], "out_of_date")
+        # Parked and done are known whatever else is missing.
+        self.assertEqual(self.decide(without("parked", "pull requests"))["verdict"], "out_of_date")
+
+    def test_the_facts_it_waits_for_are_the_ones_the_status_names(self):
+        path = os.path.join(ROOT, "plugin", "skills", "loop-status", "scripts", "loop_status.py")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(orders.QUIET_FACTS)
+        for fact in orders.QUIET_FACTS:
+            self.assertIn('"%s"' % fact, text)
 
 
 class SchemaTest(unittest.TestCase):

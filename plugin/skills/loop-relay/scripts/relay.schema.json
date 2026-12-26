@@ -26,23 +26,24 @@
           "const": 1
         },
         "kind": {
-          "description": "What to do. answer: record the owner's answer to a question. design, build, prove: run that step of the loop. record: write a Shipped note. ship_brief: write the brief for a deploy that the owner then performs.",
+          "description": "What to do. answer: record the owner's answer to a question. design, build, prove: run that step of the loop. record: write a Shipped note. ship_brief: write the brief for a deploy that the owner then performs. quiet: park or keep a loop that stopped moving.",
           "enum": [
             "answer",
             "design",
             "build",
             "prove",
             "record",
-            "ship_brief"
+            "ship_brief",
+            "quiet"
           ]
         },
         "target": {
-          "description": "What to do it to. answer: a question, <loop>/Q1 or <loop>/<concern>/Q1. design: a loop or a concern. build: a concern. prove: a concern, or a concern's question for a spike. record: a loop or a concern. ship_brief: an environment's name in LOOP.md §3.",
+          "description": "What to do it to. answer: a question, <loop>/Q1 or <loop>/<concern>/Q1. design: a loop or a concern. build: a concern. prove: a concern, or a concern's question for a spike. record: a loop or a concern. ship_brief: an environment's name in LOOP.md §3. quiet: a loop.",
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*){0,2}$"
         },
         "choice": {
-          "description": "answer: the text of the chosen option, exactly as the status has it, or null when the owner answered in the note instead. prove: the environment, or null for the concern's own. Null for every other kind.",
+          "description": "answer: the text of the chosen option, exactly as the status has it, or null when the owner answered in the note instead. prove: the environment, or null for the concern's own. quiet: park or keep. Null for every other kind.",
           "type": [
             "string",
             "null"

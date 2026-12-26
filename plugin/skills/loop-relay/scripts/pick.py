@@ -17,7 +17,8 @@ It prints one JSON object:
 
 The rules
 ---------
-- Answers go first, since they can unblock the rest. Then records, proofs, ship briefs and designs, then builds. The
+- Parking or keeping a quiet loop goes first, because an answer moves its loop, which is then not quiet any more. Then
+  answers, since they can unblock the rest. Then records, proofs, ship briefs and designs, then builds. The
   oldest of a kind goes first.
 - One check starts at most 3 builds. One that was refused, was out of date or must wait was never started.
 - Two builds of one check never change the same path. The later one waits for the next check.
@@ -45,7 +46,7 @@ _spec = importlib.util.spec_from_file_location("loop_relay_loop_status", LOOP_ST
 loop_status = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(loop_status)
 
-KINDS = ("answer", "record", "prove", "ship_brief", "design", "build")
+KINDS = ("quiet", "answer", "record", "prove", "ship_brief", "design", "build")
 MOST_BUILDS = 3
 
 
