@@ -1687,7 +1687,7 @@ class QuietLoopsTest(unittest.TestCase):
         self.assertNotIn("Quiet loops", ls.board(doc, "busy"))
         closing = ls.board(self.live().derive(self))
         self.assertIn("all its work is live", closing)
-        self.assertIn("never proven: loop/thing/C2", closing)
+        self.assertIn("no current proof: loop/thing/C2", closing)
 
     # A parked loop that comes back to life.
 
