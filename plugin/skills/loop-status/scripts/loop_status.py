@@ -2873,7 +2873,7 @@ def quiet_lines(loops):
             parts.append("needed by %s" % ", ".join(quiet["needed_by"]))
         if quiet["closing"]:
             parts.append("all its work is live, so parking closes it out; %s" % (
-                "never proven: %s" % ", ".join(quiet["unproven"]) if quiet["unproven"] else "every claim is proven"))
+                "no current proof: %s" % ", ".join(quiet["unproven"]) if quiet["unproven"] else "every claim is proven"))
         lines.append("  %d. %s · %s · /loop-design %s park, or /loop-design %s keep" % (
             n, loop["id"], " · ".join(parts), loop["id"], loop["id"]))
     return lines
