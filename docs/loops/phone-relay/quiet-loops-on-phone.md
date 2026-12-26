@@ -1,6 +1,6 @@
 ---
-needs: [order-contract, relay-page, loop-filter, quiet-checks, live-board/quiet-loops-offered, live-board/D1, live-board/D3, phone-relay/D3]
-touches: [plugin/skills/loop-relay/scripts/orders.py, plugin/skills/loop-relay/scripts/relay.schema.json, plugin/skills/loop-relay/templates/relay.html, plugin/skills/loop-relay/references/answers.md, plugin/skills/loop-design/SKILL.md, tests/test_relay_orders.py, tests/test_relay_page.py, tests/fixtures/relay/]
+needs: [order-contract, live-board/quiet-loops-offered, live-board/D1, live-board/D3, phone-relay/D3]
+touches: [plugin/skills/loop-relay/scripts/orders.py, plugin/skills/loop-relay/scripts/relay.schema.json, plugin/skills/loop-relay/scripts/pick.py, plugin/skills/loop-relay/templates/relay.html, plugin/skills/loop-relay/references/answers.md, plugin/skills/loop-relay/references/work.md, plugin/skills/loop-design/SKILL.md, tests/test_relay_orders.py, tests/test_relay_pick.py, tests/test_relay_page.py, tests/fixtures/relay/]
 effects: [a plugin release that has this skill cut and installed on the owner's desktop for the proof of C3 (the owner cuts it; gates: release)]
 ships-to: main
 ---
@@ -24,6 +24,9 @@ ships-to: main
   ship brief. None can park a loop.
 - Verified (`publish.py` on main): it stores each loop's document whole, so the new `quiet` field reaches the page with
   no change there.
+- Verified (`pick.py` on main @23cc6f2, 2026-12-25): it orders the queue by its own list of kinds, and a kind that is
+  not in it stops the script. So the new kind is added there too, before `answer`: an answer moves its loop, which would
+  make a Park or a Keep queued with it out of date.
 
 ### Approach
 
@@ -43,6 +46,7 @@ Rollback: revert the PR and release, then publish the earlier template again. Lo
 
 | # | Decision | Decided by, date | Closes |
 | --- | --- | --- | --- |
+| D1 | This concern does not wait for the proofs of `relay-page`, `loop-filter` and `quiet-checks`. It builds on their code, which is on main. Their missing proofs stay on the board. | Juan, 2026-12-25 | |
 
 ## Questions
 
