@@ -333,6 +333,7 @@ export interface Loop {
   concerns: Concern[];
   session?: Session;
   integration?: Integration;
+  quiet?: Quiet;
 }
 /**
  * A claim (C#) or a goal (G#), with every evidence line about it.
@@ -539,6 +540,42 @@ export interface Gap {
    * Why it is a gap, in one line.
    */
   why: string;
+}
+/**
+ * A loop that has not moved for 28 days or more and is neither done nor parked, so its owner is asked to park it or to keep it (live-board/D1, D2, D3). Absent for any other loop, and wherever the dates it needs were not read.
+ *
+ * This interface was referenced by `LoopStatus`'s JSON-Schema
+ * via the `definition` "quiet".
+ */
+export interface Quiet {
+  /**
+   * The day the loop last moved (UTC). A date and never a count of days, so that the document stays the same while nothing happens.
+   */
+  since: string;
+  /**
+   * Whether all its work is live and only proofs are missing, so that parking closes it out.
+   */
+  closing: boolean;
+  /**
+   * How many queue items parking hides. Record items stay, so they never count.
+   */
+  cards: number;
+  /**
+   * How many of the steps in agents_can_start parking hides.
+   */
+  steps: number;
+  /**
+   * The contradicted claims that parking hides.
+   */
+  contradictions: ClaimRef[];
+  /**
+   * The unfinished concerns of other loops that need one of its concerns.
+   */
+  needed_by: ConcernRef[];
+  /**
+   * When closing: each claim, <loop>/<concern>/C<n>, and each goal, <loop>/G<n>, with no current HOLDS, which the owner accepts by parking. Empty otherwise.
+   */
+  unproven: string[];
 }
 /**
  * An open question (Q#). Its options, its recommendation and its default are kept apart: the recommendation is the answer the file recommends, and the default is what happens if nobody answers. A question written before options were recorded has no options and no recommendation, and shows only the question, what it blocks and its default.

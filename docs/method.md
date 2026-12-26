@@ -122,6 +122,12 @@ A loop with no concerns is **open** (design must cut them). A loop is **backlog*
 when every concern is done and every goal holds. Status also lists what needs the owner, sorted by how much
 each item unblocks, and what agents can start now.
 
+A loop that has not moved for 28 days, and is neither done nor parked, is **quiet**: no work reached `main`, its
+documents did not change, and no pull request of its is open. Status asks the owner about it once, above everything
+else that needs them, and says what parking would hide. The owner parks it, closes it out when its work is all live
+and only proofs are missing, or keeps it, which starts the 28 days again. Each answer is a shared decision, and no
+loop is parked without one.
+
 ## Loop documents only describe `main`
 
 Code pull requests never change `docs/loops/`, and loop-document pull requests change nothing else. Proof from

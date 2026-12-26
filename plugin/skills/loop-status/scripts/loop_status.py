@@ -88,7 +88,9 @@ LOOP_STATES = ("parked", "open", "backlog", "done", "active", "unknown")
 # Step 6's kinds of queue item, then the Record step's, as the queue lists them among items that unblock as much.
 QUEUE_ORDER = ("question", "review", "ship", "proof", "fact", "stuck", "contradiction", "refused_pr", "record")
 
-PR_FIELDS = "number,title,headRefName,baseRefName,state,isDraft,mergeCommit,body,url,statusCheckRollup,files"
+# A loop that has not moved for this many days is offered to its owner, to park or to keep (live-board/D1, D2).
+QUIET_DAYS = 28
+PR_FIELDS = "number,title,headRefName,baseRefName,state,isDraft,mergeCommit,mergedAt,body,url,statusCheckRollup,files"
 # The newest pull requests are read in pages of this many. GitHub gives up on a GraphQL request after about 10
 # seconds and answers 502, and `gh pr list --limit 300` asks for 100 a page, whose changed files and checks came close
 # to that. A page that fails that way is asked for again, after each of these waits (seconds), at half the size.
@@ -97,7 +99,7 @@ PR_RETRY_WAITS = (1, 3, 9)
 # Older ones are listed without their changed files and checks, so more fit in a page. What is missing is then asked for
 # by number, this many in one request, and only for those the derivation needs.
 OLDER_PR_PAGE, OLDER_PR_DETAILS = 100, 50
-PR_LIST_FIELDS = "number title headRefName baseRefName state isDraft body url mergeCommit { oid }"
+PR_LIST_FIELDS = "number title headRefName baseRefName state isDraft body url mergedAt mergeCommit { oid }"
 PR_FILES = "files(first: 100) { nodes { path } }"
 PR_CHECKS = " ".join("""commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
   __typename
@@ -478,6 +480,7 @@ def normalize_pr(raw, repository):
         "state": state if state in ("open", "closed", "merged") else "closed",
         "draft": bool(raw.get("isDraft")),
         "merge_commit": merge.lower() if merge else None,
+        "merged_at": raw.get("mergedAt") or None,
         "checks": checks_state(raw.get("statusCheckRollup")),
         "body": raw.get("body") or "",
         "files": [f["path"] for f in raw.get("files") or [] if isinstance(f, dict) and f.get("path")],
@@ -880,8 +883,12 @@ def any3(values):
 
 
 class Derivation:
-    def __init__(self, facts):
+    def __init__(self, facts, parked=None):
         self.p = Project(facts)
+        # What the board would be if the owner parked this loop, for what parking it hides.
+        self.parked = parked
+        if parked:
+            self.p.loop_by_id[parked].parked = "D0"
         self.oracle = self.p.oracle
         self.book = addressing.Book(self.p.loop_md, [
             {"id": loop.id, "path": loop.path, "owner": loop.owner, "members": loop.members,
@@ -1814,6 +1821,10 @@ class Derivation:
         for loop, loop_doc in zip(self.p.loops, doc["loops"]):
             if loop.long_session:
                 loop_doc["session"] = self.session(loop, queue)
+            if not self.parked:
+                quiet = self.quiet(loop, queue, agents)
+                if quiet:
+                    loop_doc["quiet"] = quiet
         doc.update({
             "queue": queue,
             "agents_can_start": agents,
@@ -1821,6 +1832,86 @@ class Derivation:
             "missing": self.missing(),
         })
         return doc
+
+    # Quiet loops: what to ask the owner about, to park or to keep (live-board/D1, D2, D3).
+
+    def last_moved(self, loop):
+        """The day (YYYY-MM-DD) loop last moved: the latest of the last commit on main that changed its documents, its
+        linked work reaching main, and the heads of its branches; today while a pull request of its is open. None when
+        any of it cannot be read, so that a loop is never called quiet by guess."""
+        f, dates = self.p.facts, self.p.facts.get("dates") or {}
+        trailers = f.get("trailers") or {}
+        if dates.get("error") or trailers.get("error") or (f.get("fetch") or {}).get("error") or self.p.heads is None \
+                or self.p.prs_missing(self.p.project) or any(self.prs_unreadable(c) for c in loop.concerns):
+            return None
+        today = (f.get("as_of") or "")[:10]
+        documents = "docs/loops/%s/" % loop.id
+        for pr in self.p.pr_facts[self.p.project].get("items") or []:
+            if pr["state"] == "open" and (any(path.startswith(documents) for path in pr.get("files") or []) or
+                                          loop.long_session and loop.branch in (pr["head"], pr["base"])):
+                return today
+        days = [(dates.get("loops") or {}).get(loop.id)]
+        branches = [c.ref for c in loop.concerns if c.branch_exists]
+        if loop.long_session and loop.branch in self.p.heads:
+            branches.append(loop.branch)
+        days += [(dates.get("heads") or {}).get(name) for name in branches]
+        committed = {commit["sha"]: commit.get("date") for commit in trailers.get("commits") or []}
+        for c in loop.concerns:
+            if any(pr["state"] == "open" for pr in c.prs):
+                return today
+            days += [(pr.get("merged_at") or "")[:10] for pr in c.prs if pr["state"] == "merged"]
+            days += [committed.get(sha) for sha in c.commits]
+        return max(days) if all(days) else None
+
+    def quiet(self, loop, queue, agents):
+        """What the board asks the owner about a loop that stopped moving QUIET_DAYS ago or more and is neither done nor
+        parked; None for any other. It gives the day it last moved and never a count of days, so that the document
+        stays the same while nothing happens. What parking hides is found by deriving the board with it parked."""
+        if loop.state in ("done", "parked", "unknown"):
+            return None
+        since = self.last_moved(loop)
+        if since is None or (datetime.date.fromisoformat(self.p.facts["as_of"][:10]) -
+                             datetime.date.fromisoformat(since)).days < QUIET_DAYS:
+            return None
+        parked = Derivation(self.p.facts, parked=loop.id).run()
+        left = {item["id"] for item in parked["queue"]}
+        commands = {start["command"] for start in parked["agents_can_start"]}
+        ours = {c.ref for c in loop.concerns}
+        unfinished = [c for c in loop.concerns if c.state != "parked"]
+        closing = bool(unfinished) and all(c.state in ("shipped", "stale", "done") for c in unfinished)
+        unproven = []
+        if closing:
+            unproven = ["%s/%s" % (c.ref, claim["id"]) for c in unfinished for claim in c.live_claims()
+                        if self.current_holds(c, claim) is not True]
+            unproven += ["%s/%s" % (loop.id, g["id"]) for g in loop.goals
+                         if not g["struck"] and self.goal_holds(loop, g) is not True]
+        return {
+            "since": since,
+            "closing": closing,
+            "cards": sum(1 for item in queue if item["id"] not in left),
+            "steps": sum(1 for start in agents if start["command"] not in commands),
+            "contradictions": ["%s/%s" % (c.ref, claim["id"]) for c in unfinished if c.state == "contradicted"
+                               for claim, _ in c.contradictions],
+            "needed_by": [c.ref for c in self.p.concerns() if c.loop is not loop and c.loop.state != "parked" and
+                          c.state not in ("done", "parked") and
+                          any(kind[0] == "concern" and kind[1] in ours
+                              for kind in (self.p.resolve_need(c, need) for need in c.needs))],
+            "unproven": unproven,
+        }
+
+    def woken(self, loop):
+        """The work of a parked loop that reached main after the day it was parked: it is no longer still."""
+        decision = self.p.shared_decision(loop.id, loop.parked)
+        if not decision or not decision["date"]:
+            return None, []
+        committed = {commit["sha"]: commit.get("date") or "" for commit in
+                     (self.p.facts.get("trailers") or {}).get("commits") or []}
+        work = []
+        for c in loop.concerns:
+            work += [pr_name(pr, self.p.project) for pr in c.prs if (pr.get("merged_at") or "")[:10] > decision["date"]
+                     and self.p.pr_on_main(pr)[0] is True]
+            work += [sha[:7] for sha in c.commits if committed.get(sha, "") > decision["date"]]
+        return decision, list(dict.fromkeys(work))
 
     # Long-session mode: whether the session goes on (long-session/D5, D14, D15, D20).
 
@@ -2193,6 +2284,14 @@ class Derivation:
                                            % (a.ref, b.ref, ", ".join(shared)),
                                 "checked": "touches and needs in both contracts"})
         out += getattr(self, "branch_drift", [])
+        for loop in self.p.loops:
+            decision, work = self.woken(loop) if loop.parked else (None, [])
+            if work:
+                out.append({"where": "%s, parked" % loop.path,
+                            "finding": "%s parked it on %s, and its work has reached main since: %s. Its cards stay "
+                                       "hidden until a new decision takes `parked` away" % (
+                                           decision["id"], decision["date"], ", ".join(work)),
+                            "checked": "the dates of its merged pull requests and of its commits on main"})
         for c in self.p.concerns():
             if c.loop.state == "parked" or c.state == "parked":
                 continue
@@ -2355,6 +2454,11 @@ class Runner:
 def last_line(text, code):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return lines[-1] if lines else "exit %d" % code
+
+
+def day_of(stamp):
+    """The day, in UTC, of a commit's time in seconds, as git prints it."""
+    return datetime.datetime.fromtimestamp(int(stamp), datetime.timezone.utc).strftime("%Y-%m-%d")
 
 
 def ask_github(run, repo, size, request):
@@ -2537,24 +2641,25 @@ def gather(root=".", project=None, as_of=None, fetch=True, env=None, main=None):
                                           if code == 0 else None, "error": None if code == 0 and out.strip()
                                           else last_line(err, code)})
 
-    # Branches, trailers and merge commits, from git.
+    # Branches, trailers and merge commits, from git, with the day of each (UTC), for when a loop last moved.
+    form = "%09%(objectname)%09%(committerdate:unix)"
     if origin_url:
-        code, out, err = run.run(["git", "for-each-ref", "--format=%(refname:strip=3)%09%(objectname)",
-                                  "refs/remotes/origin"])
+        code, out, err = run.run(["git", "for-each-ref", "--format=%(refname:strip=3)" + form, "refs/remotes/origin"])
     else:
-        code, out, err = run.run(["git", "for-each-ref", "--format=%(refname:strip=2)%09%(objectname)", "refs/heads"])
-    heads = dict(line.split("\t", 1) for line in out.splitlines() if "\t" in line)
-    heads.pop("HEAD", None)
+        code, out, err = run.run(["git", "for-each-ref", "--format=%(refname:strip=2)" + form, "refs/heads"])
+    rows = [line.split("\t") for line in out.splitlines() if line.count("\t") == 2 and not line.startswith("HEAD\t")]
+    heads = {name: head for name, head, _ in rows}
     facts["branches"] = {"heads": heads if code == 0 else None, "error": None if code == 0 else last_line(err, code)}
     code, out, err = run.run(["git", "log", sha, "--name-only",
-                              "--format=%x00%H%x09%(trailers:key=Concern,valueonly,separator=%x2C)"])
+                              "--format=%x00%H%x09%ct%x09%(trailers:key=Concern,valueonly,separator=%x2C)"])
     commits = []
     for record in out.split("\0"):
         head, _, paths = record.partition("\n")
-        commit, _, refs = head.partition("\t")
+        commit, _, rest = head.partition("\t")
+        stamp, _, refs = rest.partition("\t")
         refs = [r.strip() for r in refs.split(",") if r.strip()]
         if refs:
-            commits.append({"sha": commit, "concerns": refs,
+            commits.append({"sha": commit, "concerns": refs, "date": day_of(stamp),
                             "files": [p for p in paths.splitlines() if p.strip()]})
     facts["trailers"] = {"commits": commits, "error": None if code == 0 else last_line(err, code)}
     code, out, err = run.run(["git", "log", "--first-parent", sha, "--format=%H%x09%s"])
@@ -2564,6 +2669,20 @@ def gather(root=".", project=None, as_of=None, fetch=True, env=None, main=None):
         if MERGE_SUBJECT_RE.match(subject) or SQUASH_SUBJECT_RE.search(subject):
             merges.append({"sha": commit, "subject": subject})
     facts["merges"] = {"commits": merges, "error": None if code == 0 else last_line(err, code)}
+
+    # On main's first-parent line, a change is dated when it reached main and not when it was written.
+    code, out, err = run.run(["git", "log", "--first-parent", "-m", "--name-only", "--format=%x00%ct", sha, "--",
+                              "docs/loops"])
+    moved = {}
+    for record in out.split("\0")[1:]:  # newest first
+        stamp, _, paths = record.partition("\n")
+        for path in paths.splitlines():
+            m = re.match(r"^docs/loops/([^/]+)/", path)
+            if m:
+                moved.setdefault(m.group(1), day_of(stamp))
+    facts["dates"] = {"loops": {p.split("/")[2]: moved.get(p.split("/")[2]) for p in files if p != "LOOP.md"},
+                      "heads": {name: day_of(stamp) for name, _, stamp in rows},
+                      "error": None if code == 0 else last_line(err, code)}
 
     # check_loop_pr.sh on each open loop-document pull request, in a throwaway clone.
     facts["loop_document_checks"] = []
@@ -2737,6 +2856,29 @@ def loop_board(doc, loop):
     return lines
 
 
+def quiet_lines(loops):
+    """The board's section on the loops that stopped moving, the one with the most cards first."""
+    def count(n, one, many):
+        return "%d %s" % (n, one if n == 1 else many)
+
+    asked = sorted((l for l in loops if l.get("quiet")), key=lambda l: (-l["quiet"]["cards"], l["quiet"]["since"], l["id"]))
+    lines = ["Quiet loops (%d), to park or to keep" % len(asked)] if asked else []
+    for n, loop in enumerate(asked, 1):
+        quiet = loop["quiet"]
+        parts = ["last moved %s" % quiet["since"], "parking hides %s and %s" % (
+            count(quiet["cards"], "card", "cards"), count(quiet["steps"], "agent's step", "agents' steps"))]
+        if quiet["contradictions"]:
+            parts.append("it also hides what was contradicted: %s" % ", ".join(quiet["contradictions"]))
+        if quiet["needed_by"]:
+            parts.append("needed by %s" % ", ".join(quiet["needed_by"]))
+        if quiet["closing"]:
+            parts.append("all its work is live, so parking closes it out; %s" % (
+                "never proven: %s" % ", ".join(quiet["unproven"]) if quiet["unproven"] else "every claim is proven"))
+        lines.append("  %d. %s · %s · /loop-design %s park, or /loop-design %s keep" % (
+            n, loop["id"], " · ".join(parts), loop["id"], loop["id"]))
+    return lines
+
+
 def concern_view(doc, ref):
     loop = next(l for l in doc["loops"] if l["id"] == ref.split("/")[0])
     c = next(x for x in loop["concerns"] if x["id"] == ref.split("/")[1])
@@ -2814,6 +2956,7 @@ def board(doc, scope=None):
     queue = [i for i in doc["queue"] if in_scope(i)]
     needs = [i for i in queue if i["kind"] != "record"]
     records = [i for i in queue if i["kind"] == "record"]
+    lines += quiet_lines(loops)
     lines.append("Needs you (%d), most unblocking first" % len(needs))
     for n, item in enumerate(needs, 1):
         command = item["detail"].get("command") if item["kind"] in ("proof", "contradiction", "refused_pr") else None

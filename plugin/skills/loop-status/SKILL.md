@@ -170,6 +170,20 @@ If the script cannot run, gather the same facts with the commands below and appl
    be read, or a loop that would be in the backlog has linked work that cannot be read), the loop is `unknown`,
    names what is missing, and is never guessed as active.
 
+   **Then ask about each quiet loop.** A loop is quiet when it has not moved for 28 days and is neither done nor
+   parked. It last moved on the latest of these days: the last commit on main that changed `docs/loops/<loop>/`
+   (evidence, decisions and design included), its linked work reaching main, and the head of any branch of its
+   concerns (or `loop/<loop>`). An open pull request that is linked to it, or that changes its documents, means it is
+   moving now. When any of those dates cannot be read, or the loop's state is `unknown`, it is not offered: a loop is
+   never called quiet by guess. By hand, read the days with
+   `git log --first-parent -m -1 --format=%cs origin/<main> -- docs/loops/<loop>`, the pull requests' `mergedAt` and
+   `git for-each-ref`.
+
+   Each offer says when the loop last moved, what parking would hide (cards, agents' steps, contradicted claims), and
+   which unfinished concerns of other loops need it. When every concern that is not parked is shipped, stale or done,
+   its work is all live: say that parking closes it out, and list each claim and goal with no current HOLDS. Only the
+   owner answers, with `/loop-design <loop> park` or `/loop-design <loop> keep`. Never park a loop because it is quiet.
+
 6. **Find what needs the owner**, across every loop in scope, and sort it by how many concerns each item
    unblocks (counting through `needs`, across loops too). The script's `queue` holds one item for each thing
    below, with the facts it rests on and, for the last five kinds, the command to run:
@@ -226,7 +240,7 @@ If the script cannot run, gather the same facts with the commands below and appl
    whose unproven claims all wait on a person is left out: its queue item carries the command. Several of these can
    run at once, one agent and one worktree each.
 
-8. **Look for drift**, cheaply. The script flags the seven checks in the middle of this list, and evidence lines and
+8. **Look for drift**, cheaply. The script flags the eight checks in the middle of this list, and evidence lines and
    questions it cannot read; the first and the last need reading, so do those yourself. Flag:
    - "Where we are" text in a loop or concern that the code under its `touches` now contradicts;
    - two concerns that are both not yet merged (open, blocked, ready or building), in this loop or across active
@@ -245,6 +259,8 @@ If the script cannot run, gather the same facts with the commands below and appl
      (long-session/D9); a loop whose concerns' work is on main while the head of `loop/<loop>` is not an ancestor
      of main, which means a squash or a rebase (long-session/D12, D16); and a concern PR merged into `loop/<loop>`
      without every independent verdict (long-session/D3);
+   - a parked loop whose work reached main after the day its decision parked it: it is alive again, while its cards
+     stay hidden;
    - memory facts and runbooks that cite a file changed since their `verified` or `Last run` date.
 
 9. **Report**, leading with the board:
@@ -260,6 +276,8 @@ If the script cannot run, gather the same facts with the commands below and appl
    queue          merged        staging serves it; C1 HOLDS rung 1; C2 UNPROVEN /loop-prove report-pipeline/queue staging
    worker         contradicted  C2 CONTRADICTS rung 1: p95 41 s, needs ≤ 30 s   /loop-design report-pipeline/worker
 
+   Quiet loops (n), to park or to keep                                              (only when there are any)
+     1. <loop> · last moved <date> · parking hides <n> cards and <n> agents' steps · needed by <concerns> · /loop-design <loop> park, or keep
    Needs you (n), most unblocking first
      1. <kind> · <title> · <why> · unblocks <n> · waits on <login> (gate: <key>)
    Agents can start now (n)
