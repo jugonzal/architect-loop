@@ -35,7 +35,7 @@ claim, orders = pick.claim, pick.orders
 NOW = datetime.datetime(2026, 10, 20, 15, 0, 30, 123456)
 RESULT = {"text": "Finished.", "links": []}
 FILES = {"answer": "answer", "design": "design", "build": "build", "prove": "prove", "record": "record",
-         "ship_brief": "ship-brief"}
+         "ship_brief": "ship-brief", "quiet": "park"}
 
 
 def load(*parts):
@@ -49,7 +49,7 @@ def order(kind, **changes):
 
 def status(touches=()):
     """The current status, with a ready concern named ready-<n> for each list of touches."""
-    doc = load("status", "current")
+    doc = load("status", "quiet")
     loop = next(l for l in doc["loops"] if l["id"] == "report-pipeline")
     ready = next(c for c in loop["concerns"] if c["id"] == "exporter")
     for n, paths in enumerate(touches):
@@ -114,7 +114,7 @@ def check(rows, doc, now=NOW):
 
 class PickTest(unittest.TestCase):
     def test_the_kinds_go_in_order_whatever_order_they_were_queued_in(self):
-        wanted = ["answer", "record", "prove", "ship_brief", "design", "build"]
+        wanted = ["quiet", "answer", "record", "prove", "ship_brief", "design", "build"]
         self.assertEqual(sorted(pick.KINDS), sorted(orders.KINDS))
         for kinds in itertools.permutations(wanted):
             rows = store({k: order(k, queued_at="2026-10-20T14:3%d:00Z" % n) for n, k in enumerate(kinds)})
@@ -146,7 +146,7 @@ class CheckTest(unittest.TestCase):
     def test_everything_else_runs_and_three_builds_start(self):
         """Mixed queues: any number of builds, with the other kinds queued after them."""
         doc = status([["src/%d/" % n] for n in range(6)])
-        others = ["answer", "record", "prove", "ship_brief", "design"]
+        others = ["quiet", "answer", "record", "prove", "ship_brief", "design"]
         for builds in range(7):
             docs = {"build-%d" % n: build(n, queued_at="2026-10-20T14:0%d:00Z" % n) for n in range(builds)}
             docs.update({k: order(k, queued_at="2026-10-20T14:30:00Z") for k in others})
@@ -263,6 +263,19 @@ class SkillTest(unittest.TestCase):
             self.assertRegex(got["command"], "^%s$" % pattern)
         answer = orders.decide(order("answer"), status())["command"]
         self.assertNotRegex(answer, "^%s$" % pattern)
+
+    def test_loop_design_knows_a_park_and_a_keep_by_what_orders_py_prints(self):
+        section = words("loop-design", "SKILL.md").split("## Parking or keeping a loop\n")[1].split("\n## ")[0]
+        self.assertIn("/loop-relay", section)
+        for name in ("park", "keep"):
+            command = orders.decide(load("orders", name), status())["command"]
+            target = load("orders", name)["target"]
+            self.assertIn("`%s`" % command.replace(target, "<loop>"), section)
+
+    def test_answers_md_takes_a_park_or_a_keep_first(self):
+        text = words("loop-relay", "references", "answers.md")
+        self.assertIn("`quiet`", text)
+        self.assertLess(pick.KINDS.index("quiet"), pick.KINDS.index("answer"))
 
 
 if __name__ == "__main__":

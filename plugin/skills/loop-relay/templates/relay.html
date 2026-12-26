@@ -35,6 +35,7 @@ nav b{margin-inline-start:6px;font-weight:650;color:var(--soft)}
 #notices>p+p{border-top:1px solid var(--alarm-ink)}
 section{padding-block:28px 8px}
 h2{font-size:24px;line-height:1.15;letter-spacing:-.01em;margin-bottom:12px}
+h2 b{margin-inline-start:8px;font-weight:650;color:var(--soft)}
 .empty,.why,.meta{color:var(--soft)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
 .card>*+*,.head>*+*,.form>*+*,.state>*+*{margin-top:10px}
@@ -98,6 +99,12 @@ button:disabled{opacity:.55;cursor:default}
 </nav>
 <main>
   <label class="note" id="pick" hidden>Show loop<select id="loop"></select></label>
+  <section id="quiet" aria-labelledby="quiet-h" hidden>
+    <h2 id="quiet-h" tabindex="-1">Quiet loops<b id="quiet-n"></b></h2>
+    <div class="more" id="quiet-more" hidden><span id="quiet-more-n"></span><button type="button" class="plain" id="quiet-all">Show all</button></div>
+    <p class="empty" id="quiet-empty" hidden></p>
+    <div id="quiet-list"></div>
+  </section>
   <section id="needs" aria-labelledby="needs-h">
     <h2 id="needs-h" tabindex="-1">Needs you</h2>
     <div class="more" id="needs-more" hidden><span id="needs-more-n"></span><button type="button" class="plain" id="needs-all">Show all</button></div>
@@ -136,7 +143,9 @@ const PICKED = "loop-relay-loop";
 const TARGET = /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*){0,2}$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
-const VERBS = {answer: "Answer", design: "Design", build: "Build", prove: "Prove", record: "Record", ship_brief: "Ship brief for"};
+const VERBS = {answer: "Answer", design: "Design", build: "Build", prove: "Prove", record: "Record", ship_brief: "Ship brief for",
+  quiet: "Park or keep"};
+const CHOICES = {park: "Park", keep: "Keep"};   // What a quiet loop takes, and nothing else.
 const STATES = {queued: "Queued", taken: "Taken", done: "Done", stopped: "Stopped", interrupted: "Interrupted",
   out_of_date: "Out of date", cancelled: "Cancelled"};
 const LABELS = {question: "Question", review: "Pull request to review", ship: "Ready to ship", record: "Record",
@@ -203,7 +212,8 @@ const sources = new Map();                  // Every listener: whether storage h
 const parts = new Map();                    // status document id -> its data, or null when it does not exist.
 const found = {orders: [], cancels: []};    // The two windows on the orders collection.
 const jobs = new Map();                     // What this page is saving: an order by its key, a cancel by "cancel|<order id>".
-const cards = {needs: new Map(), start: new Map()};
+const cards = {quiet: new Map(), needs: new Map(), start: new Map()};
+const PREFIX = {quiet: "quiet|", needs: "need|", start: "start|"};
 const orderCards = new Map();
 
 // --- Drafts: what the owner typed, kept through new data, a reload and a new version of the page --------------------
@@ -272,7 +282,7 @@ function takeIndex(snap, live) {
   index = good ? d : null;
   indexState = good ? "ready" : "unreadable";
   if (!good) return;
-  const names = d.loops.flatMap(l => [obj(l).document, ...arr(obj(l).concerns)]).filter(n => typeof n === "string" && ID.test(n) && n !== "index");
+  const names = [...d.loops.map(l => obj(l).document), ...d.loops.flatMap(l => arr(obj(l).concerns))].filter(n => typeof n === "string" && ID.test(n) && n !== "index");
   const wanted = new Set(names.slice(0, PARTS));
   for (const name of [...parts.keys()]) if (!wanted.has(name)) {
     const source = sources.get(name);
@@ -330,6 +340,7 @@ function allOrders() {
   return {orders, unreadable: rest.length - orders.length};
 }
 // A queued order that was not taken back, or one a run is on, holds its place: the same thing is not queued twice.
+const chosen = o => Object.hasOwn(CHOICES, o.choice) ? CHOICES[o.choice] : VERBS.quiet;
 const holds = o => o.state === "taken" || (o.state === "queued" && !o.cancel);
 
 function settle(key, job) {
@@ -407,7 +418,7 @@ function itemSpec(item, titles) {
     if (unblocks.length) body.push(p("An answer unblocks " + unblocks.join(", ")));
     if (d.default) body.push(p("If nobody answers: " + d.default));
     spec.options = arr(d.options).map(obj).filter(o => typeof o.text === "string" && o.text)
-      .map(o => ({text: o.text, consequence: txt(o.consequence), recommended: o.text === d.recommendation}));
+      .map(o => ({choice: o.text, text: o.text, consequence: txt(o.consequence), recommended: o.text === d.recommendation}));
     spec.order = orNull({kind: "answer", target: item.id, choice: null});
     spec.ask = "Queue this answer";
   } else {
@@ -450,6 +461,34 @@ function startSpec(step, titles) {
     title: titles.get(ref) || ref, body: known ? [] : [{cmd: txt(step.command)}], options: null,
     order: known ? orNull({kind: action, target: step.concern, choice: env}) : null,
     ask: "Queue this " + ({build: "build", prove: "proof", design: "design"}[action] || "step")};
+}
+
+// The loops that stopped moving, from the loops' own documents, the one that parking clears the most cards for first.
+function quietSpecs(titles) {
+  const day = v => /^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) ?
+    "on " + new Date(v).toLocaleDateString([], {day: "numeric", month: "long", year: "numeric", timeZone: "UTC"}) : "on an unknown day";
+  const some = (n, one, many) => Number.isInteger(n) && n > 0 ? count(n, one, many) : n === 0 ? "no " + many : "an unknown number of " + many;
+  const named = refs => arr(refs).map(txt).filter(Boolean).map(r => [r, titles.get(r)].filter(Boolean).join(": "));
+  const out = [];
+  for (const part of parts.values()) {
+    const loop = obj(obj(part).loop), quiet = obj(loop.quiet), id = txt(loop.id);
+    if (typeof quiet.since !== "string") continue;
+    const closing = quiet.closing === true, hidden = named(quiet.contradictions), needed = named(quiet.needed_by), gaps = named(quiet.unproven);
+    const body = [p("It last moved " + day(quiet.since) + "."),
+      p("Parking hides " + some(quiet.cards, "card", "cards") + " and " + some(quiet.steps, "step", "steps") + " that could start.")];
+    if (hidden.length) body.push(p("Parking also hides that these claims were contradicted:"), {list: hidden});
+    if (needed.length) body.push(p("Other loops still need it:"), {list: needed});
+    if (closing) {
+      body.push(p("All its work is live, so parking closes it out."));
+      if (gaps.length) body.push(p("You would accept these without a current proof:"), {list: gaps});
+      else body.push(p("Every claim and goal is proven."));
+    }
+    out.push({key: PREFIX.quiet + id, label: "Quiet loop", ref: id, title: txt(loop.title) || id, body, order: orNull({kind: "quiet", target: loop.id, choice: null}),
+      options: [{choice: "park", text: CHOICES.park, consequence: closing ? "Close it out. It leaves the board, with your decision written down." : "It leaves the board until you decide to unpark it."},
+        {choice: "keep", text: CHOICES.keep, consequence: "It stays. You are asked again if nothing moves for 28 days."}],
+      ask: "Queue this decision", loops: loopsOf(loop.id), size: Number.isInteger(quiet.cards) ? quiet.cards : 0, since: quiet.since});
+  }
+  return out.sort((a, b) => b.size - a.size || (a.since < b.since ? -1 : a.since > b.since ? 1 : 0) || (a.ref < b.ref ? -1 : 1));
 }
 
 function block(b) {
@@ -521,9 +560,9 @@ function drawOptions(card) {
   const list = (spec.options || []).map((o, n) => {
     // A line separator would make the command span two lines, which orders.py refuses.
     if (/[\x85\u2028\u2029]/.test(o.text)) return el("p", "opt", "", el("span", "", el("b", "", txt(o.text)), el("small", "", "Answer in the note to choose this one.")));
-    return option(n, {choice: o.text}, ...(o.recommended ? [el("i", "", "Recommended")] : []), el("b", "", txt(o.text)), el("small", "", o.consequence));
+    return option(n, {choice: o.choice}, ...(o.recommended ? [el("i", "", "Recommended")] : []), el("b", "", txt(o.text)), el("small", "", o.consequence));
   });
-  if (list.length) list.push(option("other", {other: true}, el("b", "", "Something else"), el("small", "", "Say it in the note")));
+  if (list.length && spec.order && spec.order.kind === "answer") list.push(option("other", {other: true}, el("b", "", "Something else"), el("small", "", "Say it in the note")));
   card.options.replaceChildren(...(list.length ? [el("legend", "", "Choose one"), ...list] : []));
   card.options.hidden = !list.length;
   const again = inputs.find(i => i.id === focused);
@@ -558,7 +597,7 @@ function updateCard(card, spec, orders) {
   } else if (saving) say = job.slow ? "Storage has not answered yet. What you wrote is kept here. Keep this page open until it does." : "Saving";
   else if (held && held.state === "taken") say = "The desktop took this " + when(held.taken_at) + " and is working on it.";
   else if (held) {
-    say = held.pending ? "Saving" : "Queued " + when(held.queued_at) + (held.kind === "answer" ? ": " + (held.choice === null ? "answered in your note" : txt(held.choice)) : "") + ". The desktop takes it at its next check.";
+    say = held.pending ? "Saving" : "Queued " + when(held.queued_at) + (held.kind === "answer" ? ": " + (held.choice === null ? "answered in your note" : txt(held.choice)) : held.kind === "quiet" ? ": " + chosen(held) : "") + ". The desktop takes it at its next check.";
     acts = cancelParts(held);
   } else if (last && last.state === "queued") say = "Cancel asked for. You can queue it again.";
   else if (last) say = "Last order, " + when(last.queued_at) + ": " + STATES[last.state].toLowerCase() + ".";
@@ -595,11 +634,12 @@ function ask(card) {
   let note = card.note.value.trim() ? card.note.value : "";
   if (note.toWellFormed) note = note.toWellFormed();
   let choice = spec.order.choice;
-  if (spec.order.kind === "answer") {
+  if (spec.order.kind === "answer" || spec.order.kind === "quiet") {
     if (typeof draft.choice === "string") {
-      if (!spec.options.some(o => o.text === draft.choice)) return problem(card, "The option you chose is no longer offered. Choose again.");
+      if (!spec.options.some(o => o.choice === draft.choice)) return problem(card, "The option you chose is no longer offered. Choose again.");
       choice = draft.choice;
-    } else if (!note) return problem(card, spec.options.length ? "Choose an option, or write your answer in the note." : "Write your answer first.");
+    } else if (spec.order.kind === "quiet") return problem(card, "Choose Park or Keep.");
+    else if (!note) return problem(card, spec.options.length ? "Choose an option, or write your answer in the note." : "Write your answer first.");
   }
   const body = {schema_version: VERSION, kind: spec.order.kind, target: spec.order.target, choice, note, queued_at: now(),
     state: "queued", taken_at: null, finished_at: null, result: null};
@@ -637,7 +677,8 @@ function arrange(list, nodes) {
 }
 
 // Every card is made and updated, also one the filter hides, so that it keeps what was typed and what is being saved.
-function drawCards(where, specs, orders, loop) {
+// sure is false while some of what the cards come from is not read yet, so none of them can be called gone.
+function drawCards(where, specs, orders, loop, sure = true) {
   const mine = cards[where], seen = new Set();
   for (const spec of specs) {
     while (seen.has(spec.key)) spec.key += "+";
@@ -648,8 +689,7 @@ function drawCards(where, specs, orders, loop) {
     updateCard(card, spec, orders);
   }
   // A card whose item has gone stays while it holds something the owner wrote, also after a reload.
-  const prefix = where === "needs" ? "need|" : "start|";
-  const lost = Object.keys(obj(drafts[project()])).filter(k => k.startsWith(prefix) && !seen.has(k) && draftOf(k).note);
+  const lost = !sure ? [] : Object.keys(obj(drafts[project()])).filter(k => k.startsWith(PREFIX[where]) && !seen.has(k) && draftOf(k).note);
   for (const key of [...mine.keys()]) if (!seen.has(key) && !lost.includes(key)) mine.delete(key);
   for (const key of lost) {
     if (!mine.has(key)) mine.set(key, makeCard(key));
@@ -685,7 +725,7 @@ function orderNode(o) {
   const bad = ["stopped", "interrupted", "out_of_date"].includes(o.state);
   head.append(el("b", "pill" + (bad ? " bad" : ""), o.pending ? "Saving" : cancelled ? "Cancel asked for" : STATES[o.state]), " ",
     o.finished_at ? when(o.finished_at) : o.taken_at ? when(o.taken_at) : when(o.queued_at));
-  const kids = [head, el("h3", "", VERBS[o.kind] + " " + txt(o.target) + (o.kind === "prove" && o.choice ? " on " + txt(o.choice) : ""))];
+  const kids = [head, el("h3", "", (o.kind === "quiet" ? chosen(o) : VERBS[o.kind]) + " " + txt(o.target) + (o.kind === "prove" && o.choice ? " on " + txt(o.choice) : ""))];
   if (o.kind === "answer" && o.choice) kids.push(el("p", "", txt(o.choice)));
   if (o.note) kids.push(long("Your note", txt(o.note)));
   if (cancelled) kids.push(el("p", "", "The next check settles it. A run may already have taken it."));
@@ -781,12 +821,13 @@ function drawTop() {
   if (box.textContent !== notices.join("")) box.replaceChildren(...notices.map(n => el("p", "", n)));
 }
 
-// The titles of concerns and the text of claims, by reference, from the parts made with the index.
+// The titles of concerns and the text of claims and goals, by reference, from the parts made with the index.
 function titlesNow() {
   const titles = new Map();
   for (const part of parts.values()) {
     if (!part || part.as_of !== index.as_of) continue;
     const whole = typeof part.loop === "string" ? {id: part.loop, concerns: part.concerns} : obj(part.loop);
+    for (const goal of arr(whole.goals).map(obj)) if (txt(goal.text)) titles.set(whole.id + "/" + goal.id, txt(goal.text).replace(/ Prove:[^]*$/, ""));
     for (const c of arr(whole.concerns).map(obj)) {
       const ref = whole.id + "/" + c.id;
       if (txt(c.title)) titles.set(ref, txt(c.title));
@@ -799,13 +840,16 @@ function titlesNow() {
 
 function render() {
   drawTop();
-  const {orders, unreadable} = allOrders(), loop = picked(), shown = {needs: 0, start: 0};
+  const {orders, unreadable} = allOrders(), loop = picked(), shown = {quiet: 0, needs: 0, start: 0};
   $("pick").hidden = !index;
   if (index) {
     const titles = titlesNow();
     const needs = index.queue.map(i => ({...itemSpec(i, titles), loops: loopsOf(obj(i).loop, obj(i).concerns)}));
     const start = index.agents_can_start.map(s => ({...startSpec(s, titles), loops: loopsOf(null, [obj(s).concern])}));
-    drawPicker([...needs, ...start], loop);
+    const quiet = quietSpecs(titles);
+    drawPicker([...quiet, ...needs, ...start], loop);
+    shown.quiet = drawCards("quiet", quiet, orders, loop, ![...parts.values()].includes(undefined));
+    $("quiet").hidden = !quiet.length && !$("quiet-list").childNodes.length;
     shown.needs = drawCards("needs", needs, orders, loop);
     shown.start = drawCards("start", start, orders, loop);
     const missing = index.missing.map(obj);
@@ -815,7 +859,7 @@ function render() {
     if ($("missing-list").textContent !== lines.join("")) $("missing-list").replaceChildren(...lines.map(t => el("li", "", t)));
   }
   const none = {waiting: "Waiting for the status.", none: "Nothing is here yet. The first check on the desktop fills this page.", unreadable: "The status could not be read."}[indexState];
-  for (const [where, empty] of [["needs", "Nothing needs you"], ["start", "Nothing can start now"]]) {
+  for (const [where, empty] of [["quiet", "No quiet loops"], ["needs", "Nothing needs you"], ["start", "Nothing can start now"]]) {
     const text = none || (shown[where] ? "" : empty + (loop ? " in " + loop : "") + ".");
     setText($(where + "-empty"), text);
     $(where + "-empty").hidden = !text;
@@ -825,7 +869,7 @@ function render() {
 
 $("older").addEventListener("click", () => { showAll = true; render(); });
 $("loop").addEventListener("change", () => pick($("loop").value));
-for (const where of ["needs", "start"]) $(where + "-all").addEventListener("click", () => {
+for (const where of ["quiet", "needs", "start"]) $(where + "-all").addEventListener("click", () => {
   pick("");
   $(where + "-h").focus();   // The cards that come back push the section away, so follow it, with the keyboard too.
 });

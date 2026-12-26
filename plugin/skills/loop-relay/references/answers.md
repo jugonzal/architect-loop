@@ -1,6 +1,7 @@
 # Taking orders, and running the answers
 
-Step 2 of a check, for orders of kind `answer`. [../scripts/claim.py](../scripts/claim.py) decides every change of an
+Step 2 of a check, for what the owner decided: orders of kind `quiet`, which park or keep a loop that stopped moving, and
+of kind `answer`. [../scripts/claim.py](../scripts/claim.py) decides every change of an
 order's state and prints it as one storage write. You make that write and nothing else changes an order.
 
 Three rules hold throughout:
@@ -37,9 +38,10 @@ Three rules hold throughout:
 5. If `unwritable` lists anything, name it and its reason in the message of the check's run document. No valid state
    can be stored on such a document, so leave it as it is.
 
-## Each answer, one at a time, oldest first
+## Each decision, one at a time, oldest first
 
-Take the ids of kind `answer` from `queued`, in the order printed. For each one:
+Take the ids of kind `quiet` from `queued`, in the order printed, and then those of kind `answer`. An answer moves its
+loop, so a Park or a Keep that came after it would be out of date. For each one:
 
 6. **Take it.** List the orders again, so a cancel made since is seen, then run
 
@@ -65,8 +67,8 @@ Take the ids of kind `answer` from `queued`, in the order printed. For each one:
 
    `<loop>` is the one in the prompt's first line, and `<path>` is beside the other worktrees (`LOOP.md` §5), with the
    id in its name. Then, working only in that worktree and on that branch, give the skill that the first line of
-   `prompt` names the whole `prompt`, unchanged. Its section on an answer from the owner's phone says how it runs with
-   nobody to ask. Every gate in `LOOP.md` §2 still holds.
+   `prompt` names the whole `prompt`, unchanged. Its section on an answer from the owner's phone, or on parking or
+   keeping a loop, says how it runs with nobody to ask. Every gate in `LOOP.md` §2 still holds.
 9. **Say what came of it.** Write `<id>.result.json` with your file tool, as `{"text": "...", "links": ["https://..."]}`:
    plain text for the owner to read on a phone, and the pull request's link. List the orders again and run
 
@@ -80,6 +82,8 @@ Take the ids of kind `answer` from `queued`, in the order printed. For each one:
    | --- | --- | --- |
    | The decision is on `main` | `done` | The decision, its number and its file |
    | The same, and it raised a follow-up | `done` | The same, and the new question's id. It is a card once the status is published |
+   | A loop was parked | `done` | What left the board, every gap the decision accepts, and what would unpark it |
+   | A loop was kept | `done` | That it goes on, and the day it would be offered again |
    | The answer could not be recorded without asking something first | `stopped` | What was unclear, and the id of the new question that asks it |
    | A gate was reached | `stopped` | The gate's key, its holder, exactly what waits on them, and the pull request if there is one |
    | A command was refused | `stopped` | The exact command and the exact refusal, and what was already done |
