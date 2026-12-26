@@ -62,4 +62,6 @@ Rollback: revert the PR and release. Loops already parked stay parked, by their 
 
 ## Evidence
 
+- 2026-12-25 · C3 · HOLDS · rung 1 · main @70f237a · Three real offers, each answered by the owner and recorded by hand as the skill's `park` and `keep` say. Park: this repository's `plugin-source`, offered to be closed out, is parked by its D4 (PR #214); its offer and its one agent's step left the board, and no other step changed. It had no cards, so hiding cards was seen only in tests (rung 5). Keep: two loops of another project of the owner's, whose decisions were merged there; both offers left its board, and the same facts derived with a later date offer them again on the 28th day. The answers were given on 9d86170; #213 has since changed one phrase of the board, and the loops still show as answered
+
 ## Shipped
