@@ -1037,5 +1037,49 @@ class IntegrationTest(unittest.TestCase):
                 self.assertNotEqual(self.validator.errors(broken), [])
 
 
+# --- live-board/quiet-loops-offered: a loop that stopped moving ---------------------------------------------------
+
+class QuietTest(unittest.TestCase):
+    """live-board/quiet-loops-offered C2 (the schema's part): a loop may carry quiet, which says when it last moved and
+    what parking it would hide. It is optional, so a reader that does not know it loses nothing."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.schema = load(SCHEMA)
+        cls.validator = Validator(cls.schema)
+
+    def doc(self, **fields):
+        doc = copy.deepcopy(next(doc for name, doc in fixtures() if name == "board.json"))
+        self.loop = next(loop for loop in doc["loops"] if "quiet" in loop)
+        self.loop["quiet"].update(fields)
+        return doc
+
+    def test_it_is_optional_and_a_fixture_holds_one(self):
+        self.assertNotIn("quiet", self.schema["$defs"]["loop"]["required"])
+        doc = self.doc()
+        self.assertEqual(self.validator.errors(doc), [])
+        self.assertNotIn(self.loop["state"], ("done", "parked"))
+        del self.loop["quiet"]
+        self.assertEqual(self.validator.errors(doc), [])
+
+    def test_a_loop_to_close_out_names_unproven_claims_and_goals(self):
+        self.assertEqual(self.validator.errors(self.doc(closing=True, unproven=["search/indexer/C2", "search/G1"])), [])
+
+    def test_rejects_a_malformed_one(self):
+        for case, fields in {
+            "a count of days": {"since": 40}, "a time": {"since": "2026-08-20T10:00:00Z"},
+            "closing as text": {"closing": "yes"}, "cards below zero": {"cards": -1}, "an unexpected field": {"days": 40},
+            "a contradiction that is not a claim": {"contradictions": ["search/indexer"]},
+            "a need that is not a concern": {"needed_by": ["search"]}, "an unproven concern": {"unproven": ["search/indexer"]},
+        }.items():
+            with self.subTest(case=case):
+                self.assertNotEqual(self.validator.errors(self.doc(**fields)), [])
+        for field in ("since", "closing", "cards", "steps", "contradictions", "needed_by", "unproven"):
+            doc = self.doc()
+            del self.loop["quiet"][field]
+            with self.subTest(missing=field):
+                self.assertNotEqual(self.validator.errors(doc), [])
+
+
 if __name__ == "__main__":
     unittest.main()

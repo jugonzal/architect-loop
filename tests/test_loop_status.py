@@ -55,6 +55,7 @@ Run from the repository root: python3 -m unittest discover -s tests -v
 """
 
 import copy
+import datetime
 import fnmatch
 import hashlib
 import importlib.util
@@ -223,6 +224,7 @@ def gh_pr(repository, spec, sha_of):
         "isDraft": spec["draft"],
         "mergeCommit": {"oid": merge} if merge else None,
         "body": spec["body"],
+        "mergedAt": spec.get("merged_at", "2026-10-02T00:00:00Z") if spec["state"] == "MERGED" else None,
         "url": "https://github.com/%s/pull/%d" % (repository, spec["number"]),
         "statusCheckRollup": [{"__typename": "CheckRun", "name": "check", "workflowName": "check",
                                "status": "COMPLETED", "conclusion": spec["checks"]}],
@@ -276,7 +278,7 @@ class World:
 
     def dated(self):
         self.tick += 1
-        stamp = "%d +0000" % (1790000000 + 60 * self.tick)
+        stamp = "%d +0000" % (1791900000 + 60 * self.tick)  # 2026-10-13, days before the world's as_of
         return {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
 
     def ref(self, name):
@@ -629,6 +631,56 @@ class WorldTest(unittest.TestCase):
         vault = next(e for e in self.facts["environments"] if e["name"] == "vault")
         self.assertIn("may not read", vault["error"])
 
+    def test_gathering_dates_what_a_loops_movement_is_read_from(self):
+        # live-board/quiet-loops-offered C1, from git itself: two months later, each loop that is not done or parked
+        # and has no open pull request has been quiet since the last commit on main that changed its documents, or its
+        # work, whichever is later.
+        dates = self.facts["dates"]
+        self.assertIsNone(dates["error"])
+        self.assertEqual(set(dates["loops"]), {l["id"] for l in self.doc["loops"]})
+        self.assertEqual(set(dates["heads"]), set(self.facts["branches"]["heads"]))
+        self.assertEqual(set(dates["commits"]), {t["sha"] for t in self.facts["trailers"]["commits"]})
+        self.assertEqual(set(dates["commits"].values()), {"2026-10-13"})
+        self.assertEqual(set(dates["loops"].values()), {"2026-10-13"})
+        self.assertFalse([l["id"] for l in self.doc["loops"] if "quiet" in l])
+        later = ls.derive(dict(self.facts, as_of="2026-12-21T09:00:00Z"))
+        check_document(self, later)
+        self.assertEqual({l["quiet"]["since"] for l in later["loops"] if "quiet" in l}, {"2026-10-13"})
+        moving = {l["id"] for l in later["loops"] if "quiet" not in l}
+        settled = {l["id"] for l in later["loops"] if l["state"] in ("done", "parked", "unknown")}
+        opened = {f.split("/")[2] for e in self.facts["pull_requests"] for p in e["items"] if p["state"] == "open"
+                  for f in p["files"] if f.startswith("docs/loops/")}
+        opened |= {l["id"] for l in later["loops"] for c in l["concerns"] for p in c["inputs"]["prs"]
+                   if p["state"] == "open"}
+        self.assertEqual(moving, settled | opened)
+        self.assertTrue(settled and opened and len(moving) < len(later["loops"]))
+
+    def test_a_loops_date_is_when_its_change_reached_main(self):
+        tmp = tempfile.mkdtemp(prefix="loop-status-dates-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+
+        def git(*args, at="2026-01-01"):
+            run_git(tmp, *args, env={"GIT_AUTHOR_DATE": at + "T12:00:00+0000", "GIT_COMMITTER_DATE": at + "T12:00:00+0000"})
+
+        def write(loop, text):
+            os.makedirs(os.path.join(tmp, "docs", "loops", loop), exist_ok=True)
+            with open(os.path.join(tmp, "docs", "loops", loop, "README.md"), "w") as f:
+                f.write("# %s\n" % text)
+            git("add", "-A")
+
+        git("init", "-q", "-b", "main")
+        write("one", "a")
+        write("two", "a")
+        git("commit", "-q", "-m", "Start")
+        git("checkout", "-q", "-b", "docs/one")
+        write("one", "b")
+        git("commit", "-q", "-m", "Design one", at="2026-02-01")
+        git("checkout", "-q", "main")
+        git("merge", "-q", "--no-ff", "-m", "Merge pull request #1 from x/docs/one", "docs/one", at="2026-03-01")
+        facts = ls.gather(tmp, project=PROJECT, as_of=AS_OF, env=self.world.env())
+        self.assertEqual(facts["dates"]["loops"], {"one": "2026-03-01", "two": "2026-01-01"})
+        self.assertEqual(facts["dates"]["heads"], {"docs/one": "2026-02-01", "main": "2026-03-01"})
+
     def test_the_documents_are_read_from_main_not_the_working_tree(self):
         path = os.path.join(self.world.work, "docs", "loops", "reports", "exporter.md")
         with open(path, encoding="utf-8") as f:
@@ -809,6 +861,7 @@ class Mini:
         self.served = {}
         self.env_error = {}
         self.main = None
+        self.dates = None  # when each loop's documents and each branch's head last changed; a test may give them
         self.root = self.commit("root")
         for env in ("staging", "production"):
             self.served[env] = self.root
@@ -890,6 +943,8 @@ class Mini:
             "loop_document_checks": list(self.checks),
             "answers": [],
         }
+        if self.dates is not None:
+            facts["dates"] = self.dates
         return answer_all(facts, self.graph, self.foreign)
 
     def derive(self, test):
@@ -1415,6 +1470,246 @@ LOCAL_LOOP_MD = LOOP_MD.replace("| staging | staging |",
 SERVICE_LOOP_MD = LOOP_MD.split("| staging |")[0] + "".join(
     "| %s | %s | yes | no | owner | `sh served.sh %s` | |\n" % (name, name, name)
     for name in ("local/status", "staging/status", "staging/runner", "production/status"))
+
+
+class QuietLoopsTest(unittest.TestCase):
+    """live-board/quiet-loops-offered C1 and C2, and the drift of a parked loop that comes back to life. AS_OF is day 0,
+    and a loop is quiet from the 28th day without movement."""
+
+    @staticmethod
+    def day(days_ago):
+        return (datetime.date.fromisoformat(AS_OF[:10]) - datetime.timedelta(days=days_ago)).isoformat()
+
+    def still(self, days=40, **concern):
+        """A loop named loop whose documents changed `days` ago, with one concern designed and not built."""
+        m = Mini()
+        m.concern("loop/thing", concern_md(**dict({"decisions": ["| D1 | Build it. | Ana, 2026-08-01 | |"]}, **concern)))
+        m.dates = {"loops": {"loop": self.day(days)}, "heads": {}, "commits": {}, "error": None}
+        return m
+
+    def quiet(self, m, loop_id="loop"):
+        self.doc = m.derive(self)
+        return loop_of(self.doc, loop_id).get("quiet")
+
+    # C1.
+
+    def test_a_loop_is_offered_from_the_28th_day_without_movement(self):
+        self.assertIsNone(self.quiet(self.still(27)))
+        self.assertEqual(self.quiet(self.still(28))["since"], self.day(28))
+        self.assertEqual(self.quiet(self.still(400))["since"], self.day(400))
+
+    def test_the_latest_movement_of_any_kind_counts(self):
+        m = self.still(60)
+        m.land("loop/thing", 1)
+        m.prs[PROJECT][-1]["mergedAt"] = self.day(45) + "T10:00:00Z"
+        self.assertEqual(self.quiet(m)["since"], self.day(45), "a merged pull request")
+        m.trailers.append({"sha": sha_of("direct"), "concerns": ["loop/thing"]})
+        m.dates["commits"][sha_of("direct")] = self.day(40)
+        m.commit("direct")
+        self.assertEqual(self.quiet(m)["since"], self.day(40), "a commit on main with the trailer")
+        m.branches["loop/thing"] = sha_of("loop/thing-1-work")
+        m.dates["heads"]["loop/thing"] = self.day(33)
+        self.assertEqual(self.quiet(m)["since"], self.day(33), "the head of a concern's branch")
+        m.dates["heads"]["loop/thing"] = self.day(3)
+        self.assertIsNone(self.quiet(m))
+
+    def test_a_long_session_loops_branch_is_movement(self):
+        m = self.still(60)
+        m.loop("loop", front="mode: long-session")
+        m.branches["loop/loop"] = m.detached("session", m.main)
+        m.dates["heads"]["loop/loop"] = self.day(35)
+        self.assertEqual(self.quiet(m)["since"], self.day(35))
+        for head, base in (("fix/typo", "loop/loop"), ("loop/loop", "main")):
+            with self.subTest(head=head, base=base):
+                m.prs[PROJECT].clear()
+                m.pr(head, 5, "OPEN", base=base, body="")
+                self.assertIsNone(self.quiet(m), "its pull request is open")
+        m.prs[PROJECT].clear()
+        m.dates["heads"]["loop/loop"] = self.day(1)
+        self.assertIsNone(self.quiet(m))
+
+    def test_a_loop_with_an_open_pull_request_is_moving(self):
+        for name, pr in {
+            "a concern's": dict(head="loop/thing"),
+            "a draft": dict(head="loop/thing", draft=True),
+            "its documents'": dict(head="docs/anything", body="", files=("docs/loops/loop/thing.md",)),
+        }.items():
+            with self.subTest(name):
+                m = self.still()
+                m.pr(number=5, state="OPEN", **pr)
+                self.assertIsNone(self.quiet(m))
+        m = self.still()
+        m.pr("docs/other", 5, "OPEN", body="", files=("docs/loops/loop-two/README.md",))
+        m.pr("loop/thing", 6, "CLOSED")
+        self.assertIsNotNone(self.quiet(m), "another loop's, or one that was closed, moves nothing")
+
+    def test_a_loop_that_is_done_parked_or_unknown_is_never_offered(self):
+        m = self.still()
+        m.loop("loop", front="parked: D1", decisions=["| D1 | Parked. | Ana, 2026-08-01 | |"])
+        self.assertIsNone(self.quiet(m))
+        m = self.still(ships_to="main", claims=["- **C1** It works. Prove: tests, by CI on main."])
+        m.land("loop/thing", 1)
+        m.prs[PROJECT][-1]["mergedAt"] = self.day(50) + "T10:00:00Z"
+        self.assertIsNone(self.quiet(m))
+        self.assertEqual(loop_of(self.doc, "loop")["state"], "done")
+        m = self.still(ships_to="production")
+        m.land("loop/thing", 1)
+        m.prs[PROJECT][-1]["mergedAt"] = self.day(50) + "T10:00:00Z"
+        m.env_error["production"] = "unreachable"
+        self.assertIsNone(self.quiet(m))
+        self.assertEqual(loop_of(self.doc, "loop")["state"], "unknown")
+
+    def test_a_loop_in_the_backlog_is_offered_too(self):
+        m = self.still(decisions=[])
+        self.assertIsNotNone(self.quiet(m))
+        self.assertEqual(loop_of(self.doc, "loop")["state"], "backlog")
+
+    def test_dates_that_cannot_be_read_offer_nothing(self):
+        def built(m):
+            m.land("loop/thing", 1)
+            m.prs[PROJECT][-1]["mergedAt"] = self.day(50) + "T10:00:00Z"
+        cases = {
+            "no dates at all": lambda m: setattr(m, "dates", None),
+            "an error": lambda m: m.dates.update(error="git log failed"),
+            "no date for the documents": lambda m: m.dates["loops"].clear(),
+            "no date for a branch": lambda m: m.branches.update({"loop/thing": m.main}),
+            "no date for a merge": lambda m: m.prs[PROJECT][-1].update(mergedAt=None),
+            "no date for a commit": lambda m: (m.commit("direct"), m.trailers.append(
+                {"sha": sha_of("direct"), "concerns": ["loop/thing"]})),
+            "pull requests unread": lambda m: m.pr_error.update({PROJECT: "gh: HTTP 502"}),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                m = self.still()
+                built(m)
+                self.assertIsNotNone(self.quiet(m))
+                change(m)
+                self.assertIsNone(self.quiet(m))
+        facts = self.still().facts()
+        self.assertIn("quiet", loop_of(ls.derive(facts), "loop"))
+        for change in ({"fetch": {"error": "no network"}}, {"branches": {"heads": None, "error": "git failed"}},
+                       {"trailers": {"commits": [], "error": "git failed"}}):
+            self.assertNotIn("quiet", loop_of(ls.derive(dict(facts, **change)), "loop"), change)
+
+    # C2.
+
+    def crowded(self):
+        """A quiet loop with an open question, a contradiction and a concern to build, which another loop needs."""
+        m = self.still(questions=["| Q1 | Which store? | C1 | The database |"])
+        m.concern("loop/broken", concern_md(touches="[src/b/]", evidence=[
+            "- 2026-08-10 · C1 · CONTRADICTS · rung 1 · staging @? · it fails"]))
+        m.concern("loop/free", concern_md(touches="[src/c/]"))
+        m.concern("busy/next", concern_md(needs="[loop/free]", touches="[src/d/]"))
+        m.concern("busy/after", concern_md(needs="[next]", touches="[src/e/]"))
+        m.dates["loops"]["busy"] = self.day(2)
+        return m
+
+    def test_an_offer_says_what_parking_would_hide(self):
+        m = self.crowded()
+        quiet = self.quiet(m)
+        self.assertEqual(quiet, {"since": self.day(40), "closing": False, "cards": 2, "steps": 1,
+                                 "contradictions": ["loop/broken/C1"], "needed_by": ["busy/next"], "unproven": []})
+        self.assertNotIn("quiet", loop_of(self.doc, "busy"))
+        # And that is what parking does.
+        m.loop("loop", front="parked: D1", decisions=["| D1 | Parked. | Ana, 2026-10-01 | |"])
+        parked = m.derive(self)
+        before, after = ({i["id"] for i in doc["queue"]} for doc in (self.doc, parked))
+        self.assertEqual(len(before - after), quiet["cards"])
+        self.assertEqual(after - before, {"stuck/busy/next", "stuck/busy/after"}, "what needed it now waits on a person")
+        self.assertEqual(len(self.doc["agents_can_start"]) - len(parked["agents_can_start"]), quiet["steps"])
+
+    def test_a_record_to_write_is_not_a_card(self):
+        m = self.still()
+        m.concern("loop/finished", concern_md(touches="[src/x/]", ships_to="main",
+                                              claims=["- **C1** It works. Prove: tests, by CI on main."]))
+        m.land("loop/finished", 1)
+        m.prs[PROJECT][-1]["mergedAt"] = self.day(50) + "T10:00:00Z"
+        self.assertEqual(self.quiet(m)["cards"], 0)
+        self.assertEqual([i["kind"] for i in self.doc["queue"]], ["record"])
+
+    def test_a_dependent_that_is_finished_or_parked_does_not_count(self):
+        m = self.crowded()
+        m.loop("busy", front="parked: D1", decisions=["| D1 | Parked. | Ana, 2026-10-01 | |"])
+        self.assertEqual(self.quiet(m)["needed_by"], [])
+        m = self.crowded()
+        m.concern("busy/next", concern_md(needs="[loop/free]", extra="parked: D1",
+                                          decisions=["| D1 | Parked. | Ana, 2026-10-01 | |"]))
+        self.assertEqual(self.quiet(m)["needed_by"], [])
+
+    def live(self):
+        """A quiet loop whose one concern is live, with one of its two claims proven."""
+        m = self.still(claims=["- **C1** It works. Prove: a run, on staging.",
+                               "- **C2** It lasts. Prove: a week, on staging.", "- ~~**C3** It sings.~~"])
+        merge = m.land("loop/thing", 1)
+        m.prs[PROJECT][-1]["mergedAt"] = self.day(50) + "T10:00:00Z"
+        m.serve("staging")
+        path = "docs/loops/loop/thing.md"
+        m.files[path] = m.files[path].replace("## Evidence\n", "## Evidence\n\n- 2026-08-20 · C1 · HOLDS · rung 1 · "
+                                              "staging @%s · it ran\n" % merge[:7])
+        return m
+
+    def test_a_loop_whose_work_is_all_live_is_offered_to_be_closed_out(self):
+        m = self.live()
+        quiet = self.quiet(m)
+        self.assertEqual((quiet["closing"], quiet["unproven"]), (True, ["loop/thing/C2"]))
+        m.loop("loop", goals=["- **G1** People use it. Prove: a count, on production."])
+        self.assertEqual(self.quiet(m)["unproven"], ["loop/thing/C2", "loop/G1"])
+        m.concern("loop/later", concern_md(touches="[src/z/]"))
+        quiet = self.quiet(m)
+        self.assertEqual((quiet["closing"], quiet["unproven"]), (False, []), "one concern is still to build")
+
+    def test_a_parked_concern_does_not_keep_a_loop_from_closing_out_but_nothing_live_does(self):
+        parked = concern_md(touches="[src/z/]", extra="parked: D1",
+                            decisions=["| D1 | Parked. | Ana, 2026-08-01 | |"])
+        m = self.live()
+        m.concern("loop/later", parked)
+        self.assertTrue(self.quiet(m)["closing"])
+        m = self.still()
+        m.concern("loop/thing", parked)
+        self.assertFalse(self.quiet(m)["closing"])
+        m = Mini()
+        m.loop("loop")
+        m.dates = {"loops": {"loop": self.day(40)}, "heads": {}, "commits": {}, "error": None}
+        self.assertFalse(self.quiet(m)["closing"], "a loop with no concerns has nothing live")
+
+    def test_the_board_asks_about_the_loop_with_the_most_cards_first(self):
+        m = self.crowded()
+        m.concern("alpha/one", concern_md(touches="[src/f/]", decisions=["| D1 | Build it. | Ana, 2026-08-01 | |"]))
+        m.dates["loops"]["alpha"] = self.day(90)
+        doc = m.derive(self)
+        text = ls.board(doc)
+        asked = text[text.index("Quiet loops (2)"):text.index("Needs you (")]
+        self.assertLess(asked.index("1. loop"), asked.index("2. alpha"))
+        for words in ("last moved %s" % self.day(40), "2 cards and 1 agent's step", "loop/broken/C1", "busy/next",
+                      "/loop-design loop park", "/loop-design loop keep"):
+            self.assertIn(words, asked)
+        self.assertIn("Quiet loops (1)", ls.board(doc, "alpha"))
+        self.assertNotIn("Quiet loops", ls.board(doc, "busy"))
+        closing = ls.board(self.live().derive(self))
+        self.assertIn("all its work is live", closing)
+        self.assertIn("never proven: loop/thing/C2", closing)
+
+    # A parked loop that comes back to life.
+
+    def test_work_that_reaches_main_after_a_loop_was_parked_is_drift(self):
+        def drift(m):
+            return [d for d in m.derive(self)["drift"] if d["where"].endswith(", parked")]
+        m = self.still()
+        m.loop("loop", front="parked: D1", decisions=["| D1 | Parked. | Ana, %s | |" % self.day(20)])
+        m.land("loop/thing", 1)
+        m.prs[PROJECT][-1]["mergedAt"] = self.day(20) + "T10:00:00Z"
+        self.assertEqual(drift(m), [], "what was merged by the day of the decision is what it parked")
+        m.land("loop/thing", 2)
+        m.prs[PROJECT][-1]["mergedAt"] = self.day(19) + "T10:00:00Z"
+        m.commit("direct")
+        m.trailers.append({"sha": sha_of("direct"), "concerns": ["loop/thing"]})
+        m.dates["commits"][sha_of("direct")] = self.day(5)
+        found = drift(m)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["where"], "docs/loops/loop/README.md, parked")
+        for words in ("D1", self.day(20), "#2", sha_of("direct")[:7]):
+            self.assertIn(words, found[0]["finding"])
+        self.assertNotIn("#1", found[0]["finding"])
 
 
 class NeedsTest(unittest.TestCase):

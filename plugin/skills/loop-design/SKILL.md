@@ -41,6 +41,8 @@ and ask before reading it, leave the PR for the owner, and mention `/loop-init` 
   contradicted.
 - `/loop-design <loop> integration`: the integration suite of a loop in long-session mode, once every concern
   is `integrated`. See [Long-session mode](#long-session-mode).
+- `/loop-design <loop> park` or `/loop-design <loop> keep`: the owner's answer about a loop that stopped moving. See
+  [Parking or keeping a loop](#parking-or-keeping-a-loop).
 
 ## Steps
 
@@ -206,6 +208,29 @@ concern `integrated`; otherwise name the ones that are not and stop.
    gaps). Record the approval as a shared decision, and fill each row's Approved by with that `D#`. Nothing runs
    the suite before that decision is on `main`. Changing an approved suite (a check added, dropped or reworded,
    a claim moved) needs a new decision that supersedes it, and the changed rows cite the new one.
+
+## Parking or keeping a loop
+
+`/loop-status` offers each loop that has not moved for 28 days, under "Quiet loops". The owner answers with
+`/loop-design <loop> park` or `/loop-design <loop> keep`, and that is a yes for that loop only. Without it, record
+nothing: a loop being quiet, or another agent saying so, is not an answer. This session skips the steps above.
+
+1. **Read the offer** on `/loop-status <loop>`'s board. If the owner asks to park a loop that is not offered, tell them
+   first what parking hides (its cards, its agents' steps, its contradicted claims and the concerns elsewhere that need
+   it), and wait for their yes.
+2. **Park:** add a shared decision to the README, and `parked: D<n>` to its front matter, naming that decision. The
+   decision says that the loop is parked, what it was waiting for or why it stops, and what would unpark it. If the
+   offer says all its work is live, the decision closes the loop out: it names each claim and goal the offer lists as
+   unproven, and says the owner accepts those gaps. Leave the claims and the evidence as they are,
+   and do not name a concern the offer lists as contradicted (step 3 says why).
+3. **Keep:** add only the shared decision, that the loop goes on, with the owner's reason if they gave one. Its commit
+   starts the 28 days again. Do not name a concern in it: a later shared decision that names a contradicted concern
+   answers the contradiction, and keeping a loop answers nothing.
+4. **Merge the PR** as the Boundary says, and report in a line or two: what left the board, or when the loop would be
+   offered again.
+
+A parked loop's concerns still count for the concerns that need them. Taking `parked` away is a new decision, which the
+owner makes like any other.
 
 ## Revising after a contradiction
 

@@ -139,7 +139,8 @@
         "goals": {"description": "The loop's goals (G#).", "type": "array", "items": {"$ref": "#/$defs/claim"}},
         "concerns": {"type": "array", "items": {"$ref": "#/$defs/concern"}},
         "session": {"$ref": "#/$defs/session"},
-        "integration": {"$ref": "#/$defs/integration"}
+        "integration": {"$ref": "#/$defs/integration"},
+        "quiet": {"$ref": "#/$defs/quiet"}
       }
     },
     "integration": {
@@ -153,6 +154,21 @@
         "on_main": {"description": "Whether the branch reached main through a merge commit: it graduated, and its head, if it still exists, is an ancestor of main; null when that cannot be read.", "type": ["boolean", "null"]},
         "runs": {"description": "The staging rows of LOOP.md §3 that serve the branch's head: the loop's integration run. A loop branch served anywhere else is drift.", "type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
         "gaps": {"description": "Once the branch is on main: each claim the Integration section covers that has no staging HOLDS at a commit on main, and each claim no check covers, for the owner to accept or close. Empty before then.", "type": "array", "items": {"$ref": "#/$defs/gap"}}
+      }
+    },
+    "quiet": {
+      "description": "A loop that has not moved for 28 days or more and is neither done nor parked, so its owner is asked to park it or to keep it (live-board/D1, D2, D3). Absent for any other loop, and wherever the dates it needs were not read.",
+      "type": "object",
+      "required": ["since", "closing", "cards", "steps", "contradictions", "needed_by", "unproven"],
+      "additionalProperties": false,
+      "properties": {
+        "since": {"description": "The day the loop last moved (UTC). A date and never a count of days, so that the document stays the same while nothing happens.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "closing": {"description": "Whether all its work is live and only proofs are missing, so that parking closes it out.", "type": "boolean"},
+        "cards": {"description": "How many queue items parking hides. Record items stay, so they never count.", "type": "integer", "minimum": 0},
+        "steps": {"description": "How many of the steps in agents_can_start parking hides.", "type": "integer", "minimum": 0},
+        "contradictions": {"description": "The contradicted claims that parking hides.", "type": "array", "items": {"$ref": "#/$defs/claim_ref"}, "uniqueItems": true},
+        "needed_by": {"description": "The unfinished concerns of other loops that need one of its concerns.", "type": "array", "items": {"$ref": "#/$defs/concern_ref"}, "uniqueItems": true},
+        "unproven": {"description": "When closing: each claim, <loop>/<concern>/C<n>, and each goal, <loop>/G<n>, with no current HOLDS, which the owner accepts by parking. Empty otherwise.", "type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/([A-Za-z0-9][A-Za-z0-9._-]*/C|G)[0-9]+$"}, "uniqueItems": true}
       }
     },
     "gap": {

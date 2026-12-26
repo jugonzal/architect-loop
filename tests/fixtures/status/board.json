@@ -259,6 +259,7 @@
       "state": "backlog",
       "reason": "None of its concerns has a decision, linked work or evidence",
       "next": null,
+      "quiet": {"since": "2026-08-20", "closing": false, "cards": 0, "steps": 2, "contradictions": [], "needed_by": [], "unproven": []},
       "goals": [],
       "concerns": [
         {
