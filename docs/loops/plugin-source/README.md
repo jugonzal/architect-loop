@@ -1,6 +1,7 @@
 ---
 owner: jugonzal
 members: []
+parked: D4
 ---
 # A runner can work on a project that does not release the skills
 
@@ -85,6 +86,7 @@ the way.
 | D1 | The runner reads the plugin repository with git alone and no credentials: its release tags with `git ls-remote`, and a release with `git fetch` of the tag. It makes no REST call about the plugin repository. So the plugin's repository must be public, and nothing is installed or granted on it. | Juan, 2026-11-14 | Closes Q1 |
 | D2 | command-center/D68's "the project's main" is corrected in `command-center`, by a new decision there that supersedes D68 and says the tag is the plugin repository's. This loop edits nothing in that loop. | Juan, 2026-11-14 | Closes Q2 |
 | D3 | The setting is `RUNNER_PLUGIN_REPOSITORY`, an `owner/repo`. Unset, it is `jugonzal/architect-loop`, so a runner set to any project needs nothing more to run the released skills. A fork that releases its own skills sets it. | Juan, 2026-11-14 | |
+| D4 | Close this loop out and park it. Its work is live, and it stopped with only proofs missing. The owner accepts these gaps: `plugin-repository` C1 and C2 were never proven on local/runner, C3 held on staging/runner on 2026-11-14 and the code under it has changed since, and G1 and G2 have no evidence. A runner about to serve a second project would unpark it, by a new decision. | Juan, 2026-12-25 | Answers the board's offer to park a loop that had not moved for 28 days (live-board/D1, D3) |
 
 ## Questions
 
